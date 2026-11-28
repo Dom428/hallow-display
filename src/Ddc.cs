@@ -21,6 +21,7 @@ namespace HallowDisplay
         [DataMember] public bool Ddc;           // answered a DDC/CI brightness read
         [DataMember] public bool Brightness, Contrast, Power;
         [DataMember] public string PowerValues; // from the capabilities string, e.g. "01 04 05"
+        [DataMember] public string Raw;         // 1.1: the whole capabilities string (which VCP codes - input, volume, colour preset - it lists)
         [DataMember] public string Reason;      // why not, in words
         [DataMember] public string Checked;     // yyyy-MM-dd
     }
@@ -73,8 +74,9 @@ namespace HallowDisplay
             int depth = 0; var tok = "";
             foreach (var ch in body)
             {
-                if (ch == '(') { depth++; continue; }
-                if (ch == ')') { depth--; continue; }
+                // real monitors write "60(0F 11 12 13)62" - no space after a value list - so a bracket ends a code too
+                if (ch == '(') { if (depth == 0 && tok.Length > 0) { list.Add(tok.ToUpperInvariant()); tok = ""; } depth++; continue; }
+                if (ch == ')') { if (depth > 0) depth--; continue; }
                 if (depth > 0) continue;
                 if (char.IsWhiteSpace(ch)) { if (tok.Length > 0) list.Add(tok.ToUpperInvariant()); tok = ""; } else tok += ch;
             }

@@ -1,5 +1,6 @@
 // Hallow Display - "--snap <folder>": every window drawn to PNGs in dark and light, from made-up data only: three fake monitors
-// (a laptop panel on WMI, a DisplayPort monitor with DDC/CI and HDR, an HDMI TV without DDC/CI), fake windows and fake games.
+// (a laptop panel on WMI, a DisplayPort monitor with DDC/CI and HDR - duplicated onto a second physical screen since 1.1 - and an HDMI TV
+// without DDC/CI), fake windows and fake games.
 // Nothing is saved, no hotkey, tray, pipe or hardware is touched.
 using System;
 using System.Collections.Generic;
@@ -24,7 +25,7 @@ namespace HallowDisplay
                 Snap.Save(fl, Path.Combine(dir, "flyout-" + look + ".png"), Flyout.W, 0); fl.Close();
 
                 var mw = new MainWindow(c);
-                foreach (var page in new[] { "monitors", "games", "layouts", "night", "settings" })
+                foreach (var page in MainWindow.PageIds)
                 {
                     mw.Go(page);
                     Snap.Save(mw, Path.Combine(dir, "main-" + page + "-" + look + ".png"), 940, 0);
@@ -36,6 +37,9 @@ namespace HallowDisplay
 
                 var dlg = new ConfirmDialog("DELL S2721DGF: 2560 x 1440 @ 165 Hz  ->  1920 x 1080 @ 144 Hz", 12);
                 Snap.Save(dlg, Path.Combine(dir, "confirm-15s-" + look + ".png"), dlg.Width, 0); dlg.Close();
+
+                var ic = new InputConfirm("ZOWIE XL LCD (left)", "DisplayPort 1", "HDMI 2");
+                Snap.Save(ic, Path.Combine(dir, "input-confirm-" + look + ".png"), ic.Width, 0); ic.Close();
 
                 var n = new Notice(); n.SetMessage("gamepad", "ELDEN RING display profile: DELL S2721DGF 1920 x 1080 @ 144 Hz; DELL S2721DGF HDR on; Built-in display brightness 40%");
                 Snap.Save(n, Path.Combine(dir, "notice-" + look + ".png"), 440, 0); n.Close();
@@ -76,6 +80,15 @@ namespace HallowDisplay
             c.S.NightScheduled = true; c.S.NightKelvin = 3400;
             c.NightStrength[lap] = 1.0; c.NightStrength[dell] = 0.7; c.NightStrength[tv] = 0;
             c.S.Keys["up"] = "Ctrl+Alt+Shift+Up"; c.S.Keys["down"] = "Ctrl+Alt+Shift+Down";
+            // 1.1: presets, follow the sun (Amsterdam, CET - fixed so every PC draws the same), per-app rules
+            c.Zone = TimeZoneInfo.CreateCustomTimeZone("Snap CET", TimeSpan.FromHours(1), "Snap CET", "Snap CET");
+            c.S.Presets.Add(new BrightnessPreset { Id = "custom1", Name = "Streaming", Level = 70, Monitors = new Dictionary<string, int> { { dell, 75 }, { lap, 60 } } });
+            c.S.LastPreset = "night"; c.S.Keys["preset-next"] = "Ctrl+Alt+Shift+P";
+            c.S.AutoBrightness = true; c.S.SunPlace = "Amsterdam"; c.S.DayLevel = 80; c.S.NightLevel = 30; c.S.SunTransition = 60;
+            c.AutoTick(true);
+            c.S.AppRules.Add(new AppRule { Process = "discord", MonitorId = dell, MonitorName = "DELL S2721DGF", Place = "left" });
+            c.S.AppRules.Add(new AppRule { Process = "spotify", MonitorId = tv, MonitorName = "LG TV SSCR2", Place = "keep", On = false });
+            c.LastRuleResult = "Per-app rules: 1 window moved.";
             return c;
         }
     }

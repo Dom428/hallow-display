@@ -37,6 +37,7 @@ namespace HallowDisplay.Tests
                 LayoutKeys(); LayoutRules(); NightRamps(); NightJournal();
                 Names(); GamesDetect(); HotkeyDefaults();
                 Ui(); PipeAndStatus();
+                More.All(Ok);
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Cleanup();
@@ -510,7 +511,7 @@ namespace HallowDisplay.Tests
         }
         static void PipeAndStatus()
         {
-            var f = FakeDisplay.Three(); var fw = Controller.SampleWindows(); var fp = new FakeProcesses();
+            var f = FakeDisplay.WithClone(); var fw = Controller.SampleWindows(); var fp = new FakeProcesses();
             var root = Path.Combine(Dir, "Lib"); Directory.CreateDirectory(root);
             var c = new Controller(false, f, fw, fp);
             c.Games.AddRoot(root);
@@ -566,6 +567,98 @@ namespace HallowDisplay.Tests
             Ok(Send("invoke only") == "ok" && Send("status").Contains("\"onlyThisScreen\":1"), "invoke only (overlay; nothing is drawn in test mode)");
             Ok(Send("invoke only") == "ok" && Send("invoke nope").StartsWith("error "), "only off again; unknown item is an error");
             Ok(Send("open games") == "ok" && Send("bogus").StartsWith("error "), "open works (no window in test mode); unknown command is an error");
+
+            // ---------------- 1.1 over the pipe (FAKE monitors, one of them duplicated)
+            const string D = "DEL-41A8-93be", L = "BOE-0A1F-7c21", C = "BNQ-7F8F-21aa";
+            st = Send("status");
+            Ok(st.Contains("\"cloneOf\":2") && st.Contains("\"index\":4") && st.Contains("\"inputSupported\":true") && st.Contains("\"fadeMs\":400"), "status: the duplicate screen (#4, cloneOf 2), monitor-menu support, fade time");
+            var b4 = Send("brightness 4 33"); c.FlushControls(3000);
+            Ok(b4.StartsWith("ok ") && f.State[C].Brightness == 33 && f.State[D].Brightness != 33, "brightness 4 33: only the duplicate screen changes (DDC per physical monitor)");
+            int d0 = f.State[D].Brightness, l0 = f.State[L].Brightness;
+            var rel = Send("brightness all +5"); c.FlushControls(3000);
+            Ok(rel.StartsWith("ok ") && f.State[D].Brightness == d0 + 5 && f.State[L].Brightness == l0 + 5 && f.State[C].Brightness == 38, "brightness all +5 (for Hub's wheel): each monitor 5 up from its own level -> " + rel);
+            Ok(Send("brightness all -5").StartsWith("ok ") && c.FlushControls(3000) && f.State[D].Brightness == d0, "brightness all -5");
+            Ok(Send("brightness all +500").StartsWith("error "), "a silly relative step is an error");
+            Ok(Send("invoke wheel-up") == "ok" && c.FlushControls(3000) && f.State[D].Brightness == d0 + c.WheelStep, "invoke wheel-up: half a hotkey step (" + c.WheelStep + "), at once - what Hub sends per wheel notch");
+            Ok(Send("invoke wheel-down") == "ok" && c.FlushControls(3000) && f.State[D].Brightness == d0, "invoke wheel-down");
+            var pn = Send("preset night"); c.FlushControls(3000);
+            Ok(pn.StartsWith("ok ") && pn.Contains("\"preset\":\"Night\"") && f.State[D].Brightness == 25 && f.State[L].Brightness == 25 && f.State[C].Brightness == 25 && pn.Contains("no brightness control"), "preset night: every monitor to 25 % (the TV skipped with its reason) -> " + pn);
+            Ok(Send("preset list").Contains("\"id\":\"movie\"") && Send("preset nope").StartsWith("error "), "preset list; an unknown preset is an error");
+            RunOnUi(() => c.SetBrightness(c.FindMonitor("2"), 60)); c.FlushControls(3000);
+            var ps = Send("preset save Evening");
+            Ok(ps.StartsWith("ok ") && c.S.Presets.Any(p => p.Name == "Evening" && p.For(D) == 60 && p.For(L) == 25), "preset save <name>: the current levels per monitor");
+            Ok(Send("invoke preset-day") == "ok" && c.FlushControls(3000) && f.State[D].Brightness == 80 && Send("invoke preset-next") == "ok" && c.S.LastPreset == "night", "invoke preset-day / preset-next (Hub's menu, hotkeys)");
+            Ok(Send("preset Evening").StartsWith("ok ") && c.FlushControls(3000) && f.State[D].Brightness == 60, "a saved preset applies its own levels");
+            var menu11 = Send("menu");
+            Ok(menu11.Contains("\"id\":\"preset-night\"") && menu11.Contains("\"id\":\"auto\"") && menu11.Contains("\"id\":\"layout:Work\""), "Hub's menu: presets, follow the sun, named layouts");
+            Ok(Send("invoke layout:Work") == "ok" && Send("invoke layout:Nope").StartsWith("error ") && Send("layout list").Contains("\"name\":\"Work\""), "restore a named layout from Hub's menu; layout list");
+
+            // fades through the controller: the steady clock is the test's; the real pump keeps its 150 ms gap
+            var ft = new DateTime(2026, 1, 1); c.FadeClock = () => ft; c.S.FadeMs = 1000;
+            var dm = c.FindMonitor("2"); f.Log.Clear();
+            RunOnUi(() => c.FadeTo(dm, 100, true));
+            ft = ft.AddMilliseconds(500); c.FadeTick(); System.Threading.Thread.Sleep(450);
+            var midB = f.State[D].Brightness;
+            Ok(midB > 60 && midB < 100 && c.Fades.Active, "half a second into a 1 s fade the monitor is part way (" + midB + " %)");
+            ft = ft.AddMilliseconds(600); c.FadeTick(); System.Threading.Thread.Sleep(450);
+            Ok(f.State[D].Brightness == 100 && !c.Fades.Active, "...and on the target when it ends; the fade timer stops itself");
+            Ok(f.Log.Count(l => l.StartsWith("brightness " + D)) <= 3, "the fade sent only " + f.Log.Count(l => l.StartsWith("brightness " + D)) + " writes");
+            c.S.FadeMs = 400; c.FadeClock = () => DateTime.UtcNow;
+
+            // the monitor's own menu: input (asks for "confirm"), volume, colour preset - only what the capabilities list
+            f.Log.Clear();
+            var il = Send("input 2");
+            Ok(il.StartsWith("ok ") && il.Contains("DisplayPort 1") && il.Contains("HDMI 2") && il.Contains("\"current\":true"), "input 2: the inputs the monitor lists -> " + il);
+            Ok(Send("input 2 hdmi1").Contains("confirm") && Send("input 2 dvi1 confirm").Contains("isn't one of the inputs") && Send("input 3 hdmi1 confirm").StartsWith("error ") && !f.Log.Any(l => l.StartsWith("vcp ")), "no switch without \"confirm\", never to an unlisted input, never on a monitor without the list");
+            var isw = Send("input 2 hdmi1 confirm"); c.FlushControls(3000);
+            Ok(isw.StartsWith("ok ") && f.Log.Contains("vcp " + D + " 60=11") && f.State[D].Vcp[0x60] == 0x11, "input 2 hdmi1 confirm -> VCP 0x60 = 0x11 on the FAKE");
+            Ok(Send("input 2 hdmi1 confirm").Contains("already"), "switching to the input it's on: nothing sent");
+            Ok(Send("volume 2 45").StartsWith("ok ") && c.FlushControls(3000) && f.State[D].Vcp[0x62] == 45, "volume 2 45 -> VCP 0x62");
+            Ok(Send("colour 2 9300 K").StartsWith("ok ") && c.FlushControls(3000) && f.State[D].Vcp[0x14] == 0x08 && Send("colour 2 sRGB").StartsWith("error "), "colour 2 9300 K -> VCP 0x14 = 08; an unlisted preset is refused");
+            Ok(Send("volume 1 20").StartsWith("error ") && Send("contrast 2 70").StartsWith("ok "), "no volume on the laptop panel; contrast on the DELL");
+            var caps = Send("caps 2");
+            Ok(caps.Contains("\"60\"") && caps.Contains("\"62\"") && caps.Contains("\"volume\":true"), "caps 2: the VCP codes it lists");
+
+            // follow the sun (London, clock and zone are the test's)
+            Ok(Send("auto on").Contains("city"), "auto on without a place: error, says why");
+            c.Zone = TimeZoneInfo.Utc; c.S.SunPlace = "London"; var noon = new DateTime(2026, 6, 21, 12, 0, 0); c.Now = () => noon;
+            var ao = Send("auto on"); c.FlushControls(3000);
+            Ok(ao.Contains("\"auto\":true") && ao.Contains("\"level\":80") && f.State[D].Brightness == 80 && f.State[L].Brightness == 80, "auto on at noon in June: the day level (80) -> " + ao);
+            Send("brightness 2 50"); c.FlushControls(3000);
+            RunOnUi(() => c.AutoTick(false)); c.FlushControls(3000);
+            Ok(f.State[D].Brightness == 50 && c.AutoHoldUntil.HasValue && c.AutoHoldUntil.Value.Hour == 19, "a change by hand holds the schedule (until the evening glide, " + (c.AutoHoldUntil.HasValue ? c.AutoHoldUntil.Value.ToString("HH:mm") : "-") + ")");
+            noon = new DateTime(2026, 6, 21, 19, 55, 0);
+            RunOnUi(() => c.AutoTick(false)); c.FlushControls(3000);
+            Ok(f.State[D].Brightness == 55 && !c.AutoHoldUntil.HasValue, "the hold ends at the glide; it catches up 5 % a minute (50 -> 55)");
+            c.Games.Current = "eldenring"; noon = new DateTime(2026, 6, 21, 23, 0, 0); var before = f.State[D].Brightness;
+            RunOnUi(() => c.AutoTick(false)); c.FlushControls(3000);
+            Ok(f.State[D].Brightness == before && c.AutoPausedForGame && c.StatusJson().Contains("\"pausedForGame\":true"), "during a game the schedule pauses (status says so)");
+            c.Games.Current = null;
+            RunOnUi(() => c.AutoTick(false)); c.FlushControls(3000);
+            Ok(f.State[D].Brightness == before - 5 && !c.AutoPausedForGame, "after the game it carries on gently (" + before + " -> " + f.State[D].Brightness + ")");
+            Ok(Send("auto off").Contains("\"auto\":false"), "auto off");
+            c.Now = () => DateTime.Now; c.Zone = TimeZoneInfo.Local;
+
+            // per-app rules (FAKE windows): new windows only, after they settle; never games; nothing while a game runs
+            var rt = new DateTime(2026, 1, 1); c.RuleWatch = new NewWindowWatch(() => rt, 1500);
+            var tvMon = c.Mons.First(m => m.Connection == "HDMI");
+            Ok(c.AddRule("eldenring", tvMon, "left") != null, "a rule for a game is refused");
+            Ok(c.AddRule("Spotify.exe", tvMon, "left") == null && c.S.AppRules.Single().Process == "spotify", "a rule: spotify -> the TV, left half");
+            fw.Log.Clear(); RunOnUi(() => c.RulesTick());
+            Ok(fw.Log.Count == 0, "windows already open aren't moved (Spotify is open on the TV already)");
+            fw.Wins.Add(FakeWindows.Make(201, "spotify", "Chrome_WidgetWin_1", "abcdabcdabcd", new PxRect(200, 200, 900, 700)));
+            RunOnUi(() => c.RulesTick()); Ok(fw.Log.Count == 0, "a new Spotify window: waits to settle");
+            rt = rt.AddSeconds(2); RunOnUi(() => c.RulesTick());
+            Ok(fw.Log.Count == 1 && fw.Wins.First(w => w.Handle.ToInt32() == 201).Rect.Same(new PxRect(-1920, 200, 960, 1032)), "...then goes to the TV's left half (" + string.Join(", ", fw.Log) + ")");
+            c.Games.Current = "eldenring"; fw.Log.Clear();
+            fw.Wins.Add(FakeWindows.Make(202, "spotify", "Chrome_WidgetWin_1", "eeeeeeeeeeee", new PxRect(300, 300, 900, 700)));
+            RunOnUi(() => c.RulesTick()); rt = rt.AddSeconds(3); RunOnUi(() => c.RulesTick());
+            Ok(fw.Log.Count == 0, "while a game runs nothing is moved");
+            c.Games.Current = null; RunOnUi(() => c.RulesTick()); rt = rt.AddSeconds(2); RunOnUi(() => c.RulesTick());
+            Ok(fw.Log.Count == 1 && fw.Log[0].StartsWith("place spotify"), "after the game, the window that appeared meanwhile gets its rule");
+            Ok(c.StatusJson().Contains("\"appRules\":1") && !c.StatusJson().Contains("spotify"), "status counts rules but never names the programs");
+            var rr = Send("rules apply"); Ok(rr.StartsWith("ok ") && rr.Contains("\"alreadyThere\""), "rules apply over the pipe -> " + rr);
+            c.RemoveRule(c.S.AppRules.Single());
 
             RunOnUi(() => { c.PutEverythingBack(); c.WriteStatusNow(); });
             var file = File.ReadAllText(Path.Combine(Paths.Dir, "status.json"));

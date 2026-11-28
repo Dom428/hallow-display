@@ -12,6 +12,13 @@ BRIGHTNESS
   greyed out, turn "DDC/CI" on in the monitor's own menu. Some docks, KVM switches, adapters and most TVs block DDC/CI.
 - Hotkeys: none at first (Hallow Mixer already uses Ctrl+Alt+PageUp / PageDown). Pick your own in Settings - for example
   Ctrl+Alt+Shift+Up / Down.
+- New in 1.1: brightness PRESETS (Day, Night, Movie and your own) for every monitor with one click, in the flyout and the
+  tray menu or with a hotkey; changes FADE smoothly (0 to 1 second, Brightness page).
+- FOLLOW THE SUN (Brightness page): type your city (or "lat, long") and brightness glides down at sunset and up at sunrise.
+  It's worked out on your PC - no location service, nothing online - and it pauses while you play a game.
+- The monitor's own menu (Monitors page): input, volume and colour preset - only what your monitor says it supports.
+  Switching the input asks first: that screen goes away until you switch it back with the monitor's own buttons.
+- Duplicated screens (the same picture on two monitors) each get their own brightness slider.
 
 GAME PROFILES
 - Give a game its own resolution, refresh rate, HDR and brightness. They switch on when the game starts and go back when it
@@ -24,6 +31,8 @@ WINDOW LAYOUTS
 - Where your windows are is remembered for each monitor setup. When a setup comes back (docking, a monitor waking up,
   plugging one back in) the windows go back where they were. Save named layouts too ("Work", "Streaming").
 - Never moved: full-screen windows and games, minimized windows, programs running as administrator.
+- New in 1.1: "Restore a layout" in the tray menu, and per-app rules ("always put Discord on the left monitor") that place
+  an app's window when it opens (Layouts page). Games are never moved, and nothing moves while a game runs.
 
 NIGHT MODE AND ONLY THIS SCREEN
 - Night mode: a warm tint, by hand or on a schedule. Windows may limit how warm it can go on some PCs.

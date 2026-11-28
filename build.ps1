@@ -1,7 +1,8 @@
 # Builds HallowDisplay.exe with the C# compiler that ships with Windows (.NET Framework 4.8) - nothing to install.
 #   .\build.ps1          the app
 #   .\build.ps1 -Tests   also tests\DisplayTests.exe (profile apply / restore order and the crash-restore file, mode checks, DDC
-#                        throttling, layout keys and restore rules, night-mode ramps, pipe / status contents - all on FAKE monitors
+#                        throttling, layout keys and restore rules, night-mode ramps, pipe / status contents; 1.1: fades, presets, sun
+#                        maths and schedule, VCP capability parsing, per-app rules, clone monitors - all on FAKE monitors
 #                        and windows; the tests never touch a real display setting, gamma ramp, DDC/CI write or window)
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'

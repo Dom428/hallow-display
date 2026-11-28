@@ -21,14 +21,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Display")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Monitors done right: brightness, game profiles, window layouts, night mode")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace HallowDisplay
 {
     public static class Program
     {
-        public const string Version = "1.0";
+        public const string Version = "1.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -111,6 +111,16 @@ namespace HallowDisplay
         DispatcherTimer settle;
         readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
         public Func<DateTime> Now = () => DateTime.Now;
+        // 1.1
+        public Func<DateTime> FadeClock = () => DateTime.UtcNow;    // fades run on a steady clock (tests replace it)
+        public readonly Fader Fades;
+        DispatcherTimer fadeTimer, rulesTimer;
+        public DateTime? AutoHoldUntil;                              // a brightness change by hand holds the sun schedule until the next glide
+        public bool AutoPausedForGame;
+        public int AutoLastTarget = -1;
+        public string LastRuleResult;
+        public NewWindowWatch RuleWatch;
+        public TimeZoneInfo Zone = TimeZoneInfo.Local;
 
         public Controller(bool snap) : this(snap, null, null, null) { }
         // tests hand in their own fakes; otherwise: fakes in test mode and --snap, the real thing otherwise
@@ -119,7 +129,9 @@ namespace HallowDisplay
             SnapMode = snap;
             S = snap ? new DisplaySettings() : DisplaySettings.Load(); S.Fix();
             bool fake = snap || Paths.TestMode;
-            Hw = hw ?? (fake ? (IDisplayHardware)FakeDisplay.Three() : new RealDisplay());
+            Hw = hw ?? (snap ? FakeDisplay.WithClone() : fake ? (IDisplayHardware)FakeDisplay.Three() : new RealDisplay());
+            Fades = new Fader(() => FadeClock());
+            RuleWatch = new NewWindowWatch(() => FadeClock(), 1500);
             Wins = wins ?? (fake ? (IWindowSystem)SampleWindows() : new RealWindows());
             Games = new GameWatcher(procs ?? (fake ? (IProcessSource)new FakeProcesses() : new RealProcesses()));
             Games.Extra = () => S.ExtraGames.Concat(S.Profiles.Keys);
@@ -171,8 +183,11 @@ namespace HallowDisplay
             var snapT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) }; snapT.Tick += (s, e) => AutoSnapshot(); snapT.Start();
             var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; look.Tick += (s, e) => ApplyLook(false); look.Start();
             if (!Paths.TestMode) { var host = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; host.Tick += (s, e) => CheckTrayHost(); host.Start(); CheckTrayHost(); }
+            var sun = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) }; sun.Tick += (s, e) => AutoTick(false); sun.Start();   // brightness follows the sun
+            rulesTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; rulesTimer.Tick += (s, e) => RulesTick(); UpdateRulesTimer();   // per-app rules: only runs while there are rules
             ProbeAll(false, false);
             ApplyNight(false);
+            AutoTick(true);
             WriteStatus(true);
             DateTime lastCheck;
             if (!Paths.TestMode && (!DateTime.TryParse(S.LastUpdateCheck, out lastCheck) || (DateTime.Now - lastCheck).TotalHours > 20)) CheckForUpdate(false);
@@ -185,27 +200,44 @@ namespace HallowDisplay
         List<Monitor> Enumerate()
         {
             List<Monitor> list; try { list = Hw.Enumerate(); } catch { list = new List<Monitor>(); }
-            foreach (var m in list)
+            var oldAll = PhysicalOf(Mons).ToList();
+            foreach (var m in PhysicalOf(list))
             {
-                var old = Mons.FirstOrDefault(o => o.Id == m.Id);
+                var old = oldAll.FirstOrDefault(o => o.Id == m.Id);
                 if (old == null || !old.Probed) continue;
                 m.Via = old.Via; m.CanBrightness = old.CanBrightness; m.CanContrast = old.CanContrast; m.CanPower = old.CanPower;
                 m.NoBrightnessReason = old.NoBrightnessReason; m.Brightness = old.Brightness; m.Contrast = old.Contrast; m.Probed = true;
+                m.Vcp = old.Vcp; m.CanVolume = old.CanVolume; m.CanInput = old.CanInput; m.CanColorPreset = old.CanColorPreset;
+                m.Volume = old.Volume; m.VolumeMax = old.VolumeMax; m.Input = old.Input; m.ColorPreset = old.ColorPreset;
                 if (old.Native != null && m.Native == null) m.Native = old.Native;
             }
-            MonitorNames.Apply(list, S.MonitorNames);
-            pumpView = list.ToArray();
+            NameAll(list);
+            pumpView = PhysicalOf(list).ToArray();
             return list;
+        }
+        // the Windows monitors and, after them, the extra physical screens of duplicated (clone) monitors
+        public static IEnumerable<Monitor> PhysicalOf(List<Monitor> mons) { foreach (var m in mons) { yield return m; foreach (var c in m.Clones) yield return c; } }
+        public List<Monitor> Physical { get { return PhysicalOf(Mons).ToList(); } }
+        void NameAll(List<Monitor> list)
+        {
+            MonitorNames.Apply(list, S.MonitorNames);
+            int n = list.Count;
+            foreach (var m in list)
+                foreach (var cl in m.Clones)
+                {
+                    cl.Index = ++n; string own;
+                    cl.Label = S.MonitorNames.TryGetValue(cl.Id, out own) && !string.IsNullOrWhiteSpace(own) ? own.Trim() : (cl.Name ?? "Display") + " (duplicate of " + m.Short + ")";
+                }
         }
         public void Rename(Monitor m, string name)
         {
             if (string.IsNullOrWhiteSpace(name)) S.MonitorNames.Remove(m.Id); else S.MonitorNames[m.Id] = name.Trim();
-            S.Save(); MonitorNames.Apply(Mons, S.MonitorNames); RefreshViews(); WriteStatus(false);
+            S.Save(); NameAll(Mons); RefreshViews(); WriteStatus(false);
         }
         // brightness support - DDC/CI can take a second or two per monitor, so it's done off the UI thread (sync = tests / recovery)
         public void ProbeAll(bool fresh, bool sync)
         {
-            var todo = Mons.Where(m => fresh || !m.Probed).ToList(); if (todo.Count == 0) return;
+            var todo = Physical.Where(m => fresh || !m.Probed).ToList(); if (todo.Count == 0) return;
             Action work = () =>
             {
                 foreach (var m in todo) { try { Hw.ProbeControls(m, Caps, fresh); } catch { m.Probed = true; m.NoBrightnessReason = "Couldn't ask it."; } if (m.CanBrightness && pump != null) pump.Known("b:" + m.Id, m.Brightness); }
@@ -215,27 +247,194 @@ namespace HallowDisplay
         }
         public void CheckAgain(Monitor m) { Caps.Forget(m.Id); m.Probed = false; m.NoBrightnessReason = "Asking the monitor..."; RefreshViews(); ProbeAll(false, false); }
 
+        // pump keys: b: brightness, c: contrast, v: volume (percent), k: colour preset (raw), i: input (raw) - all throttled the same way
         bool WriteControl(string key, int v)
         {
             var id = key.Substring(2); var m = pumpView.FirstOrDefault(x => x.Id == id); if (m == null) return false;
-            return key.StartsWith("b:") ? Hw.WriteBrightness(m, v) : Hw.WriteContrast(m, v);
+            switch (key[0])
+            {
+                case 'b': return Hw.WriteBrightness(m, v);
+                case 'c': return Hw.WriteContrast(m, v);
+                case 'v': return Hw.WriteVcp(m, Vcp.Volume, (int)Math.Round(v * Math.Max(1, m.VolumeMax) / 100.0));
+                case 'k': return Hw.WriteVcp(m, Vcp.ColorPreset, v);
+                case 'i': return Hw.WriteVcp(m, Vcp.Input, v);
+            }
+            return false;
         }
-        public void SetBrightness(Monitor m, int v)
+        // a brightness change by hand (slider, hotkey, wheel, pipe, preset): also holds the sun schedule until its next glide
+        public void SetBrightness(Monitor m, int v) { if (m == null || !m.CanBrightness) return; Fades.Cancel(m.Id); HoldAuto(); SetLevel(m, v); }
+        void SetLevel(Monitor m, int v)
         {
             if (m == null || !m.CanBrightness) return;
             v = Math.Max(0, Math.Min(100, v)); m.Brightness = v; if (pump != null) pump.Request("b:" + m.Id, v); WriteStatus(false);
         }
-        public void SetContrast(Monitor m, int v) { if (m == null || !m.CanContrast) return; v = Math.Max(0, Math.Min(100, v)); m.Contrast = v; if (pump != null) pump.Request("c:" + m.Id, v); }
-        public void SetAll(int v) { foreach (var m in Mons.Where(x => x.CanBrightness)) SetBrightness(m, v); }
-        public int AllLevel { get { var l = Mons.Where(m => m.CanBrightness && m.Brightness >= 0).ToList(); return l.Count == 0 ? -1 : (int)Math.Round(l.Average(m => m.Brightness)); } }
-        public void Nudge(int delta)
+        // glide to a level over FadeMs (0 = jump). The throttle still decides what actually goes over the cable.
+        public void FadeTo(Monitor m, int v, bool byHand)
         {
-            var l = Mons.Where(m => m.CanBrightness).ToList(); if (l.Count == 0) { Flash("triangle-exclamation", "No monitor here lets Hallow Display change its brightness.", 3); return; }
-            foreach (var m in l) SetBrightness(m, (m.Brightness < 0 ? 50 : m.Brightness) + delta);
-            if (flyout != null && flyout.IsVisible) flyout.Refresh(); else Flash("sun", "Brightness " + AllLevel + "%", 1.2);
+            if (m == null || !m.CanBrightness) return;
+            v = Math.Max(0, Math.Min(100, v));
+            if (byHand) HoldAuto();
+            if (S.FadeMs <= 0 || m.Brightness < 0 || SnapMode) { Fades.Cancel(m.Id); SetLevel(m, v); return; }
+            Fades.Start(m.Id, m.Brightness, v, S.FadeMs);
+            if (fadeTimer == null) { fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) }; fadeTimer.Tick += (s, e) => FadeTick(); }
+            if (!fadeTimer.IsEnabled) fadeTimer.Start();
+            FadeTick();
+        }
+        public void FadeTick()
+        {
+            var phys = Physical;
+            foreach (var kv in Fades.Tick()) SetLevel(phys.FirstOrDefault(x => x.Id == kv.Key), kv.Value);
+            if (!Fades.Active && fadeTimer != null) fadeTimer.Stop();   // no timer left running when nothing fades
+            if (flyout != null && flyout.IsVisible) flyout.Refresh();
             if (main != null && main.IsVisible) main.RefreshValues();
         }
-        public bool FlushControls(int ms) { if (pump == null) return true; pump.Flush(ms); return pump.Idle; }
+        public int TargetOf(Monitor m) { var t = Fades.Target(m.Id); return t.HasValue ? t.Value : m.Brightness; }
+        public void SetContrast(Monitor m, int v) { if (m == null || !m.CanContrast) return; v = Math.Max(0, Math.Min(100, v)); m.Contrast = v; if (pump != null) pump.Request("c:" + m.Id, v); }
+        public void SetVolume(Monitor m, int v) { if (m == null || !m.CanVolume) return; v = Math.Max(0, Math.Min(100, v)); m.Volume = v; if (pump != null) pump.Request("v:" + m.Id, v); }
+        public string SetColorPreset(Monitor m, int value)
+        {
+            if (m == null || !m.CanColorPreset) return "no colour presets listed for this monitor";
+            var why = Vcp.WriteRefusal(m.Vcp, Vcp.ColorPreset, value); if (why != null) return why;
+            m.ColorPreset = value; if (pump != null) pump.Request("k:" + m.Id, value); return null;
+        }
+        // input switching: the screen goes away, so callers confirm first (the window asks; the pipe needs the word "confirm")
+        public string SwitchInput(Monitor m, int value)
+        {
+            if (m == null || !m.CanInput) return "this monitor doesn't list its inputs";
+            var why = Vcp.WriteRefusal(m.Vcp, Vcp.Input, value); if (why != null) return why;
+            if (value == m.Input) return m.Short + " is already on " + Vcp.InputName(value);
+            m.Input = value; if (pump != null) pump.Request("i:" + m.Id, value);
+            Flash("display", m.Short + " -> " + Vcp.InputName(value) + ". Use the monitor's own buttons to come back.", 4);
+            return null;
+        }
+        public void SetAll(int v) { foreach (var m in Physical.Where(x => x.CanBrightness)) SetBrightness(m, v); }
+        public int AllLevel { get { var l = Physical.Where(m => m.CanBrightness && m.Brightness >= 0).ToList(); return l.Count == 0 ? -1 : (int)Math.Round(l.Average(m => m.Brightness)); } }
+        // hotkeys / Hub fade a step; the wheel (fade = false) moves at once so every notch is felt
+        public void Nudge(int delta) { Nudge(delta, true); }
+        public void Nudge(int delta, bool fade)
+        {
+            var l = Physical.Where(m => m.CanBrightness).ToList(); if (l.Count == 0) { Flash("triangle-exclamation", "No monitor here lets Hallow Display change its brightness.", 3); return; }
+            foreach (var m in l) { var from = TargetOf(m); var to = (from < 0 ? 50 : from) + delta; if (fade) FadeTo(m, to, true); else SetBrightness(m, to); }
+            if (flyout != null && flyout.IsVisible) flyout.Refresh(); else Flash("sun", "Brightness " + Math.Max(0, Math.Min(100, (int)Math.Round(l.Average(m => (double)Math.Max(0, TargetOf(m)))))) + "%", 1.2);
+            if (main != null && main.IsVisible) main.RefreshValues();
+        }
+        // quit, flush, tests: fades jump to their end, then the throttle drains
+        public bool FlushControls(int ms)
+        {
+            var phys = Physical;
+            foreach (var kv in Fades.FinishAll()) SetLevel(phys.FirstOrDefault(x => x.Id == kv.Key), kv.Value);
+            if (fadeTimer != null) fadeTimer.Stop();
+            if (pump == null) return true; pump.Flush(ms); return pump.Idle;
+        }
+
+        // ================================================================ 1.1: presets
+        public BrightnessPreset ApplyPreset(BrightnessPreset p, List<object> set, List<object> skipped)
+        {
+            if (p == null) return null;
+            foreach (var m in Physical)
+            {
+                var v = p.For(m.Id);
+                if (v < 0) continue;
+                if (!m.CanBrightness) { if (skipped != null) skipped.Add(new Dictionary<string, object> { { "monitor", m.Index }, { "reason", m.Probed ? "no brightness control" : "still checking" } }); continue; }
+                FadeTo(m, v, true);
+                if (set != null) set.Add(new Dictionary<string, object> { { "monitor", m.Index }, { "brightness", v } });
+            }
+            S.LastPreset = p.Id; S.Save();
+            if (flyout != null && flyout.IsVisible) flyout.Refresh(); else Flash("sun", "Brightness preset: " + p.Name, 1.5);
+            if (main != null && main.IsVisible) main.RefreshValues();
+            WriteStatus(false);
+            return p;
+        }
+        public BrightnessPreset ApplyPreset(string sel) { return ApplyPreset(sel == "next" ? Presets.Next(S.Presets, S.LastPreset) : Presets.Find(S.Presets, sel), null, null); }
+        public BrightnessPreset SavePresetFromCurrent(string name)
+        {
+            var have = S.Presets.FirstOrDefault(x => string.Equals(x.Name, (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+            var p = Presets.FromCurrent(S.Presets, name, Physical);
+            if (have != null) { have.Monitors = p.Monitors; have.Level = have.BuiltIn ? p.Level : p.Level; p = have; } else S.Presets.Add(p);
+            S.Save(); WriteStatus(false); return p;
+        }
+        public void DeletePreset(BrightnessPreset p) { if (p == null || p.BuiltIn) return; S.Presets.Remove(p); S.Save(); WriteStatus(false); }
+
+        // ================================================================ 1.1: brightness follows the sun
+        public Places.Place SunPlace { get { return Places.Parse(S.SunPlace); } }
+        public SunTimes SunToday { get { var p = SunPlace; return p == null ? null : SunMath.Times(Now().Date, p.Lat, p.Lon, Zone); } }
+        public int AutoLevelNow { get { var t = SunToday; return t == null ? -1 : SunSchedule.LevelAt(Now(), t, S.DayLevel, S.NightLevel, S.SunTransition); } }
+        void HoldAuto()
+        {
+            if (!S.AutoBrightness) return;
+            var p = SunPlace; if (p == null) return;
+            var now = Now();
+            AutoHoldUntil = SunSchedule.NextGlide(now, SunMath.Times(now.Date, p.Lat, p.Lon, Zone), SunMath.Times(now.Date.AddDays(1), p.Lat, p.Lon, Zone), S.SunTransition);
+        }
+        public void ResumeAuto() { AutoHoldUntil = null; AutoTick(true); }
+        // every minute (and when switched on): the level for now, at most 5 % a minute after a pause, never during a game
+        public void AutoTick(bool jump)
+        {
+            if (!S.AutoBrightness) { AutoPausedForGame = false; return; }
+            var target = AutoLevelNow; if (target < 0) return;
+            AutoLastTarget = target;
+            if (Gaming || Engine.ActiveGame != null) { if (!AutoPausedForGame) { AutoPausedForGame = true; WriteStatus(false); RefreshViews(); } return; }
+            AutoPausedForGame = false;
+            if (AutoHoldUntil.HasValue) { if (Now() < AutoHoldUntil.Value) return; AutoHoldUntil = null; }
+            foreach (var m in Physical.Where(x => x.CanBrightness))
+            {
+                var cur = TargetOf(m); var to = jump ? target : SunSchedule.StepToward(cur, target, 5);
+                if (cur != to) FadeTo(m, to, false);
+            }
+            WriteStatus(false);
+        }
+        public void SetAuto(bool on) { S.AutoBrightness = on; S.Save(); AutoHoldUntil = null; AutoTick(true); RefreshViews(); WriteStatus(false); }
+        public string AutoText()
+        {
+            if (!S.AutoBrightness) return "Off";
+            var p = SunPlace; if (p == null) return "Type a city or \"lat, long\" first";
+            var t = SunToday; var s = "Now " + AutoLevelNow + "% - " + p.Name + ": " + t.Text();
+            if (AutoPausedForGame) s += " - paused while a game runs";
+            else if (AutoHoldUntil.HasValue && AutoHoldUntil.Value > Now()) s += " - held (changed by hand) until " + AutoHoldUntil.Value.ToString("HH:mm");
+            return s;
+        }
+
+        // ================================================================ 1.1: per-app rules
+        bool IsGameProcess(string process)
+        {
+            var k = AppRules.Key(process);
+            return k == Games.Current || S.ExtraGames.Contains(k) || S.Profiles.ContainsKey(k);
+        }
+        public void UpdateRulesTimer() { if (rulesTimer == null) return; if (S.AppRulesOn && S.AppRules.Any(r => r.On) && !SnapMode) rulesTimer.Start(); else rulesTimer.Stop(); }
+        // every 2 s while there are rules: windows that appeared (and settled) get their rule; nothing moves during a game
+        public void RulesTick()
+        {
+            if (!S.AppRulesOn || Gaming) return;
+            List<WinRec> all; try { all = Wins.List(); } catch { return; }
+            var due = RuleWatch.Due(all); if (due.Count == 0) return;
+            var plan = AppRules.Plan(S.AppRules, due, Mons, Wins.WeAreElevated, IsGameProcess);
+            RuleWatch.Done(due);
+            if (plan.Moves.Count == 0) return;
+            var moved = global::HallowDisplay.Layouts.Execute(plan, Wins);
+            LastRuleResult = "Per-app rules: " + plan.Summary(moved).Replace("put back", "moved");
+            if (main != null && main.IsVisible) main.RefreshLayouts();
+        }
+        public LayoutPlan ApplyRulesNow()
+        {
+            if (Gaming) { LastRuleResult = "Not while a game runs."; return null; }
+            List<WinRec> all; try { all = Wins.List(); } catch { return null; }
+            var plan = AppRules.Plan(S.AppRules, all, Mons, Wins.WeAreElevated, IsGameProcess);
+            var moved = global::HallowDisplay.Layouts.Execute(plan, Wins);
+            LastRuleResult = "Per-app rules: " + plan.Summary(moved).Replace("put back", "moved");
+            RuleWatch.Done(all);
+            return plan;
+        }
+        public string AddRule(string process, Monitor m, string place)
+        {
+            var k = AppRules.Key(process); if (string.IsNullOrEmpty(k)) return "Pick a program";
+            if (m == null) return "Pick a monitor";
+            if (IsGameProcess(k)) return k + " is a game - games are never moved";
+            if (k == "hallowdisplay") return "Hallow Display's own windows are never moved";
+            S.AppRules.RemoveAll(r => r.Process == k);
+            S.AppRules.Add(new AppRule { Process = k, MonitorId = m.Id, MonitorName = m.Short, Place = AppRules.Places.Contains(place) ? place : "keep", On = true });
+            S.Save(); UpdateRulesTimer(); WriteStatus(false); return null;
+        }
+        public void RemoveRule(AppRule r) { S.AppRules.Remove(r); S.Save(); UpdateRulesTimer(); WriteStatus(false); }
 
         // ================================================================ display changes: debounce, then layouts / night / names
         IntPtr EventHook(IntPtr h, int msg, IntPtr wp, IntPtr lp, ref bool handled)
@@ -310,11 +509,12 @@ namespace HallowDisplay
             GameProfile p;
             if (key != null && S.ProfilesOn && S.Profiles.TryGetValue(key, out p) && p.On)
             {
-                var r = Engine.Apply(p);
+                Fades.CancelAll(); var r = Engine.Apply(p);
                 LastProfileResult = p.Name + " display profile: " + r.Summary;
                 Flash("gamepad", LastProfileResult, 4); ApplyNight(true);
             }
             if (key == null && pendingAutoRestore) { pendingAutoRestore = false; var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; t.Tick += (s, e) => { t.Stop(); RestoreAuto(true); }; t.Start(); }
+            AutoTick(false);   // a game started: the sun schedule pauses; it ended: it catches up gently
             RefreshViews(); WriteStatus(false);
         }
         public string ApplyProfileNow(string key)
@@ -326,7 +526,7 @@ namespace HallowDisplay
                 p = S.Profiles.Values.FirstOrDefault(x => string.Equals(x.Name, key, StringComparison.OrdinalIgnoreCase));
                 if (p == null) return key == null ? "No game is running - name one: profile apply <game>" : "There's no display profile for " + key;
             }
-            var r = Engine.Apply(p); LastProfileResult = p.Name + " display profile: " + r.Summary;
+            Fades.CancelAll(); var r = Engine.Apply(p); LastProfileResult = p.Name + " display profile: " + r.Summary;
             ApplyNight(true); RefreshViews(); WriteStatus(false);
             return r.Ok ? null : r.Summary;
         }
@@ -460,6 +660,11 @@ namespace HallowDisplay
                 case "night": ToggleNight(); Flash("moon", NightWanted ? "Night mode on" : "Night mode off", 1.5); break;
                 case "only": ToggleOnly(null); break;
                 case "layout": RestoreAuto(false); Flash("window-restore", LastLayoutResult, 3); break;
+                case "preset-day": ApplyPreset("day"); break;
+                case "preset-night": ApplyPreset("night"); break;
+                case "preset-movie": ApplyPreset("movie"); break;
+                case "preset-next": ApplyPreset("next"); break;
+                case "auto": SetAuto(!S.AutoBrightness); Flash("sun", S.AutoBrightness ? "Brightness follows the sun" : "Brightness by hand", 1.5); break;
             }
         }
 
@@ -518,26 +723,40 @@ namespace HallowDisplay
             try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
             tray.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) ui.BeginInvoke(new Action(OpenFlyout)); };
             FillTrayMenu();
-            wheel = new TrayWheel(tray, d => Nudge(d > 0 ? Math.Max(1, S.Step / 2) : -Math.Max(1, S.Step / 2)), () => S.WheelOnIcon && !hostedByHub && !GameWatcher.FullscreenOn);
+            wheel = new TrayWheel(tray, d => Nudge(d > 0 ? WheelStep : -WheelStep, false), () => S.WheelOnIcon && !hostedByHub && !GameWatcher.FullscreenOn);
         }
+        public int WheelStep { get { return Math.Max(1, S.Step / 2); } }
+        // 1.1: "Restore a layout" - this setup's own layout first, then the named ones, then other setups seen with this one's monitors
+        public List<SavedLayout> LayoutChoices()
+        {
+            var l = new List<SavedLayout>(); var auto = Layouts.Auto(SetupKey); if (auto != null) l.Add(auto);
+            l.AddRange(Layouts.Data.Named.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase));
+            return l;
+        }
+        public string LayoutChoiceText(SavedLayout l) { return l.Name == null ? "This setup (" + l.Windows.Count + (l.Windows.Count == 1 ? " window)" : " windows)") : l.Name + (l.Setup == SetupKey ? "" : "  (another setup)"); }
         void FillTrayMenu()
         {
             trayMenu.Items.Clear();
             Func<string, Action, WF.ToolStripMenuItem> add = (text, a) => { var it = new WF.ToolStripMenuItem(text); it.Click += (s, e) => ui.BeginInvoke(a, DispatcherPriority.Background); trayMenu.Items.Add(it); return it; };
             var open = add("Open Hallow Display", () => OpenMain(null)); open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
             add("Brightness...", OpenFlyout);
+            var pre = new WF.ToolStripMenuItem("Brightness presets");
+            foreach (var p in S.Presets) { var pp = p; var it = new WF.ToolStripMenuItem(p.Name + "  (" + p.Summary() + ")") { Checked = p.Id == S.LastPreset }; it.Click += (s, e) => ui.BeginInvoke(new Action(() => ApplyPreset(pp, null, null))); pre.DropDownItems.Add(it); }
+            pre.DropDownItems.Add(new WF.ToolStripSeparator());
+            var autoIt = new WF.ToolStripMenuItem("Follow the sun") { Checked = S.AutoBrightness, Enabled = SunPlace != null || S.AutoBrightness, ToolTipText = SunPlace == null ? "Set your city on the Brightness page first" : null };
+            autoIt.Click += (s, e) => ui.BeginInvoke(new Action(() => SetAuto(!S.AutoBrightness))); pre.DropDownItems.Add(autoIt);
+            trayMenu.Items.Add(pre);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             var night = add("Night mode", ToggleNight); night.Checked = NightWanted;
             var only = add("Only this screen", () => ToggleOnly(null)); only.Checked = OnlyOn;
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             add("Save window layout", () => { SaveLayout(null); Flash("floppy-disk", LastLayoutResult, 2.5); });
             var rest = add("Put windows back", () => { RestoreAuto(false); Flash("window-restore", LastLayoutResult, 3); }); rest.Enabled = Layouts.Auto(SetupKey) != null;
-            if (Layouts.Data.Named.Count > 0)
-            {
-                var named = new WF.ToolStripMenuItem("Named layouts");
-                foreach (var l in Layouts.Data.Named) { var ll = l; var it = new WF.ToolStripMenuItem(l.Name); it.Click += (s, e) => ui.BeginInvoke(new Action(() => { RestoreLayout(ll, false); Flash("window-restore", LastLayoutResult, 3); })); named.DropDownItems.Add(it); }
-                trayMenu.Items.Add(named);
-            }
+            var choices = LayoutChoices();
+            var pick = new WF.ToolStripMenuItem("Restore a layout") { Enabled = choices.Count > 0 };
+            foreach (var l in choices) { var ll = l; var it = new WF.ToolStripMenuItem(LayoutChoiceText(l)); it.Click += (s, e) => ui.BeginInvoke(new Action(() => { RestoreLayout(ll, false); Flash("window-restore", LastLayoutResult, 3); })); pick.DropDownItems.Add(it); }
+            trayMenu.Items.Add(pick);
+            if (S.AppRules.Count > 0) add("Apply per-app rules now", () => { ApplyRulesNow(); Flash("window-restore", LastRuleResult, 3); });
             if (Engine.ActiveGame != null) { trayMenu.Items.Add(new WF.ToolStripSeparator()); add("Stop the " + Engine.ActiveName + " profile", () => RestoreProfileNow()); }
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             add("Quit", Quit);
@@ -573,10 +792,25 @@ namespace HallowDisplay
         public Monitor FindMonitor(string sel)
         {
             if (string.IsNullOrWhiteSpace(sel)) return null;
-            int n; if (int.TryParse(sel, out n)) return Mons.FirstOrDefault(m => m.Index == n);
-            return Mons.FirstOrDefault(m => string.Equals(m.Id, sel, StringComparison.OrdinalIgnoreCase))
-                ?? Mons.FirstOrDefault(m => m.Short.IndexOf(sel, StringComparison.OrdinalIgnoreCase) >= 0)
-                ?? Mons.FirstOrDefault(m => (m.Name ?? "").IndexOf(sel, StringComparison.OrdinalIgnoreCase) >= 0);
+            var all = Physical;
+            int n; if (int.TryParse(sel, out n)) return all.FirstOrDefault(m => m.Index == n);
+            return all.FirstOrDefault(m => string.Equals(m.Id, sel, StringComparison.OrdinalIgnoreCase))
+                ?? all.FirstOrDefault(m => m.Short.IndexOf(sel, StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? all.FirstOrDefault(m => (m.Name ?? "").IndexOf(sel, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+        static Dictionary<string, object> MonRef(Monitor m, string key, object v) { return new Dictionary<string, object> { { "monitor", m.Index }, { key, v } }; }
+        static List<object> Choices(List<KeyValuePair<int, string>> l, int current)
+        {
+            return l.Select(kv => (object)new Dictionary<string, object> { { "value", kv.Key.ToString("X2") }, { "name", kv.Value }, { "current", kv.Key == current } }).ToList();
+        }
+        public static int? ParseColorPreset(string text, VcpInfo v)
+        {
+            var listed = Vcp.ColorPresets(v); if (listed.Count == 0 || string.IsNullOrWhiteSpace(text)) return null;
+            var t = text.Trim().ToLowerInvariant().Replace(" ", "");
+            foreach (var kv in listed) if (kv.Value.ToLowerInvariant().Replace(" ", "") == t) return kv.Key;
+            var hex = t.StartsWith("0x") ? t.Substring(2) : t; int h;
+            if (hex.Length <= 2 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out h) && listed.Any(kv => kv.Key == h)) return h;
+            return null;
         }
         public string Command(string line)
         {
@@ -588,31 +822,107 @@ namespace HallowDisplay
             if (cmd == "status") { string json = null; return OnUi(() => json = StatusJson()) && json != null ? "ok " + json : "error busy"; }
             if (cmd == "open")
             {
-                if (arg == "flyout" || arg == "brightness") return OnUi(OpenFlyout) ? "ok" : "error busy";
-                var page = new[] { "monitors", "games", "layouts", "night", "settings" }.Contains(arg) ? arg : null;
+                if (arg == "flyout") return OnUi(OpenFlyout) ? "ok" : "error busy";
+                var page = MainWindow.PageIds.Contains(arg) ? arg : null;
+                if (arg == "brightness" && page == null) return OnUi(OpenFlyout) ? "ok" : "error busy";
                 return OnUi(() => OpenMain(page)) ? "ok" : "error busy";
             }
             if (cmd == "brightness")
             {
-                // brightness <monitor|all> <0-100>   (also "brightness <0-100>" = all)
+                // brightness <monitor|all> <0-100>   (also "brightness <0-100>" = all). 1.1: +n / -n = relative, at once (Hub's wheel)
                 string sel = arg, val = parts.Length > 2 ? parts[parts.Length - 1] : null;
                 if (parts.Length == 2) { sel = "all"; val = parts[1]; }
                 else if (parts.Length > 3) sel = string.Join(" ", parts.Skip(1).Take(parts.Length - 2));
-                int v; if (val == null || !int.TryParse(val.TrimEnd('%'), out v) || v < 0 || v > 100) return "error use brightness <monitor|all> <0-100>";
+                bool rel = val != null && (val.StartsWith("+") || val.StartsWith("-"));
+                int v; if (val == null || !int.TryParse(val.TrimEnd('%'), out v) || (!rel && (v < 0 || v > 100)) || (rel && Math.Abs(v) > 100)) return "error use brightness <monitor|all> <0-100|+n|-n>";
                 string err = null; var set = new List<object>(); var skipped = new List<object>();
                 if (!OnUi(() =>
                 {
-                    var targets = sel.ToLowerInvariant() == "all" ? Mons.ToList() : new List<Monitor>();
+                    var targets = sel.ToLowerInvariant() == "all" ? Physical : new List<Monitor>();
                     if (targets.Count == 0) { var m = FindMonitor(sel); if (m == null) { err = "no monitor \"" + sel + "\" - use a number (1 = first), its id or part of its name"; return; } targets.Add(m); }
                     foreach (var m in targets)
                     {
-                        if (m.CanBrightness) { SetBrightness(m, v); set.Add(new Dictionary<string, object> { { "monitor", m.Index }, { "brightness", v } }); }
-                        else skipped.Add(new Dictionary<string, object> { { "monitor", m.Index }, { "reason", m.Probed ? "no brightness control" : "still checking" } });
+                        if (m.CanBrightness)
+                        {
+                            var to = rel ? Math.Max(0, Math.Min(100, (TargetOf(m) < 0 ? 50 : TargetOf(m)) + v)) : v;
+                            if (rel) SetBrightness(m, to); else FadeTo(m, to, true);
+                            set.Add(MonRef(m, "brightness", to));
+                        }
+                        else skipped.Add(MonRef(m, "reason", m.Probed ? "no brightness control" : "still checking"));
                     }
                     if (flyout != null && flyout.IsVisible) flyout.Refresh();
+                    if (main != null && main.IsVisible) main.RefreshValues();
                 })) return "error busy";
                 if (err != null) return "error " + err;
                 return Ok(new Dictionary<string, object> { { "set", set }, { "skipped", skipped } });
+            }
+            if (cmd == "preset")
+            {
+                // preset <name|next> | preset list | preset save <name>
+                if (arg == "" || arg == "list") { List<object> l = null; if (!OnUi(() => l = S.Presets.Select(p => (object)new Dictionary<string, object> { { "id", p.Id }, { "name", p.Name }, { "summary", p.Summary() }, { "last", p.Id == S.LastPreset } }).ToList())) return "error busy"; return Ok(new Dictionary<string, object> { { "presets", l } }); }
+                if (arg == "save") { if (rest.Length == 0) return "error use preset save <name>"; BrightnessPreset p = null; if (!OnUi(() => p = SavePresetFromCurrent(rest))) return "error busy"; return Ok(new Dictionary<string, object> { { "saved", p.Name }, { "id", p.Id } }); }
+                var name = string.Join(" ", parts.Skip(1)); BrightnessPreset got = null; var set = new List<object>(); var skipped = new List<object>();
+                if (!OnUi(() => got = ApplyPreset(name.ToLowerInvariant() == "next" ? Presets.Next(S.Presets, S.LastPreset) : Presets.Find(S.Presets, name), set, skipped))) return "error busy";
+                if (got == null) return "error no preset \"" + name + "\" - preset list shows them";
+                return Ok(new Dictionary<string, object> { { "preset", got.Name }, { "set", set }, { "skipped", skipped } });
+            }
+            if (cmd == "auto")
+            {
+                if (arg != "" && arg != "on" && arg != "off") return "error use auto on|off";
+                string err = null; bool on = false; int level = -1; string text = null;
+                if (!OnUi(() =>
+                {
+                    if (arg == "on" && SunPlace == null) { err = "set a city or \"lat, long\" first (Brightness page)"; return; }
+                    if (arg != "") SetAuto(arg == "on");
+                    on = S.AutoBrightness; level = AutoLevelNow; text = AutoText();
+                })) return "error busy";
+                if (err != null) return "error " + err;
+                return Ok(new Dictionary<string, object> { { "auto", on }, { "level", level }, { "text", text } });
+            }
+            if (cmd == "input" || cmd == "volume" || cmd == "contrast" || cmd == "colour" || cmd == "color" || cmd == "caps")
+            {
+                // input <monitor> [<input> confirm] | volume <monitor> <0-100> | contrast <monitor> <0-100> | colour <monitor> <preset> | caps <monitor>
+                if (arg == "") return "error use " + cmd + " <monitor> ...";
+                string err = null; Dictionary<string, object> reply = null;
+                if (!OnUi(() =>
+                {
+                    var m = FindMonitor(parts[1]); if (m == null) { err = "no monitor \"" + parts[1] + "\""; return; }
+                    if (cmd == "caps")
+                    {
+                        reply = MonRef(m, "vcp", m.Vcp == null ? new List<string>() : m.Vcp.Codes.ToList());
+                        reply["inputs"] = Choices(Vcp.Inputs(m.Vcp), m.Input); reply["volume"] = m.CanVolume; reply["contrast"] = m.CanContrast;
+                        reply["colourPresets"] = Choices(Vcp.ColorPresets(m.Vcp), m.ColorPreset); return;
+                    }
+                    if (cmd == "input")
+                    {
+                        if (!m.CanInput) { err = m.Short + " doesn't list its inputs over DDC/CI"; return; }
+                        if (parts.Length == 2) { reply = MonRef(m, "inputs", Choices(Vcp.Inputs(m.Vcp), m.Input)); return; }
+                        var want = Vcp.ParseInput(parts[2], m.Vcp);
+                        if (want == null) { err = "\"" + parts[2] + "\" isn't one of the inputs " + m.Short + " lists (" + string.Join(", ", Vcp.Inputs(m.Vcp).Select(i => i.Value)) + ")"; return; }
+                        if (parts.Length < 4 || parts[3].ToLowerInvariant() != "confirm") { err = "switching the input makes the screen go away - add \"confirm\": input " + parts[1] + " " + parts[2] + " confirm"; return; }
+                        err = SwitchInput(m, want.Value); if (err == null) reply = MonRef(m, "input", Vcp.InputName(want.Value)); return;
+                    }
+                    if (cmd == "colour" || cmd == "color")
+                    {
+                        if (!m.CanColorPreset) { err = m.Short + " doesn't list colour presets over DDC/CI"; return; }
+                        if (parts.Length == 2) { reply = MonRef(m, "colourPresets", Choices(Vcp.ColorPresets(m.Vcp), m.ColorPreset)); return; }
+                        var want = ParseColorPreset(string.Join(" ", parts.Skip(2)), m.Vcp);
+                        if (want == null) { err = "not a colour preset " + m.Short + " lists (" + string.Join(", ", Vcp.ColorPresets(m.Vcp).Select(i => i.Value)) + ")"; return; }
+                        err = SetColorPreset(m, want.Value); if (err == null) reply = MonRef(m, "colourPreset", Vcp.ColorPresetName(want.Value)); return;
+                    }
+                    int v; if (parts.Length < 3 || !int.TryParse(parts[2].TrimEnd('%'), out v) || v < 0 || v > 100) { err = "use " + cmd + " <monitor> <0-100>"; return; }
+                    if (cmd == "volume") { if (!m.CanVolume) { err = m.Short + " doesn't list volume (VCP 0x62)"; return; } SetVolume(m, v); reply = MonRef(m, "volume", v); }
+                    else { if (!m.CanContrast) { err = m.Short + " has no contrast control"; return; } SetContrast(m, v); reply = MonRef(m, "contrast", v); }
+                })) return "error busy";
+                if (err != null) return "error " + Family.OneLine(err);
+                return Ok(reply);
+            }
+            if (cmd == "rules")
+            {
+                if (arg != "apply") return "error use rules apply";
+                LayoutPlan plan = null; if (!OnUi(() => plan = ApplyRulesNow())) return "error busy";
+                if (plan == null) return "error " + (LastRuleResult ?? "couldn't list windows");
+                return Ok(new Dictionary<string, object> { { "moved", plan.Moved }, { "skipped", plan.Skipped.Count }, { "alreadyThere", plan.AlreadyThere } });
             }
             if (cmd == "profile")
             {
@@ -624,6 +934,7 @@ namespace HallowDisplay
             if (cmd == "layout")
             {
                 if (arg == "save") { int n = 0; if (!OnUi(() => n = SaveLayout(rest).Windows.Count)) return "error busy"; return Ok(new Dictionary<string, object> { { "saved", n }, { "name", rest.Length > 0 ? rest : null } }); }
+                if (arg == "list") { List<object> l = null; if (!OnUi(() => l = LayoutChoices().Select(x => (object)new Dictionary<string, object> { { "name", x.Name }, { "label", LayoutChoiceText(x) }, { "windows", x.Windows.Count }, { "thisSetup", x.Setup == SetupKey } }).ToList())) return "error busy"; return Ok(new Dictionary<string, object> { { "layouts", l } }); }
                 if (arg == "restore")
                 {
                     LayoutPlan plan = null; string err = null; int moved = 0;
@@ -636,7 +947,7 @@ namespace HallowDisplay
                     if (err != null) return "error " + err;
                     return Ok(new Dictionary<string, object> { { "moved", Math.Max(0, moved) }, { "skipped", plan.Skipped.Count }, { "alreadyThere", plan.AlreadyThere }, { "notOpen", plan.NotOpen } });
                 }
-                return "error use layout save [<name>] or layout restore [<name>]";
+                return "error use layout save [<name>], layout list or layout restore [<name>]";
             }
             if (cmd == "night")
             {
@@ -646,45 +957,63 @@ namespace HallowDisplay
                 return Ok(new Dictionary<string, object> { { "night", now } });
             }
             if (cmd == "menu") { List<object> items = null; return OnUi(() => items = MenuItems()) ? Ok(new Dictionary<string, object> { { "app", "Display" }, { "items", items } }) : "error busy"; }
-            if (cmd == "invoke") { string err = null; var id = parts.Length > 1 ? parts[1] : ""; if (!OnUi(() => err = Invoke(id))) return "error busy"; return err == null ? "ok" : "error " + err; }
+            if (cmd == "invoke") { string err = null; var id = parts.Length > 1 ? string.Join(" ", parts.Skip(1)) : ""; if (!OnUi(() => err = Invoke(id))) return "error busy"; return err == null ? "ok" : "error " + err; }
             if (cmd == "quit") { new Timer(_ => ui.BeginInvoke(new Action(Quit)), null, 300, Timeout.Infinite); return "ok"; }
             return "error unknown command";
         }
         public List<object> MenuItems()
         {
             Func<string, string, object, Dictionary<string, object>> it = (id, label, chk) => { var d = new Dictionary<string, object> { { "id", id }, { "label", label } }; if (chk != null) d["checked"] = chk; return d; };
+            var sep = new Dictionary<string, object> { { "id", "-" } };
             var rest = it("layout-restore", "Put windows back", null); if (Layouts.Auto(SetupKey) == null) rest["enabled"] = false;
             var prof = it("profile-restore", Engine.ActiveGame != null ? "Stop the " + Engine.ActiveName + " profile" : "Stop the game profile", null); if (Engine.ActiveGame == null) prof["enabled"] = false;
-            return new List<object> {
-                it("flyout", "Brightness...", null), it("up", "Brighter", null), it("down", "Dimmer", null), new Dictionary<string, object> { { "id", "-" } },
-                it("night", "Night mode", NightWanted), it("only", "Only this screen", OnlyOn), new Dictionary<string, object> { { "id", "-" } },
-                it("layout-save", "Save window layout", null), rest, prof, it("settings", "Settings", null) };
+            var l = new List<object> { it("flyout", "Brightness...", null), it("up", "Brighter", null), it("down", "Dimmer", null) };
+            foreach (var p in S.Presets) l.Add(it("preset-" + p.Id, "Preset: " + p.Name, p.Id == S.LastPreset));
+            var auto = it("auto", "Follow the sun", S.AutoBrightness); if (SunPlace == null && !S.AutoBrightness) auto["enabled"] = false; l.Add(auto);
+            l.Add(sep); l.Add(it("night", "Night mode", NightWanted)); l.Add(it("only", "Only this screen", OnlyOn)); l.Add(sep);
+            l.Add(it("layout-save", "Save window layout", null)); l.Add(rest);
+            foreach (var n in Layouts.Data.Named.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)) l.Add(it("layout:" + n.Name, "Restore layout: " + n.Name, null));
+            l.Add(prof); l.Add(it("settings", "Settings", null));
+            return l;
         }
+        // Hub's tray menu, Hub's wheel ("wheel-up" / "wheel-down": half a step per notch, at once - like scrolling over Display's own icon)
         public string Invoke(string id)
         {
+            id = (id ?? "").Trim();
+            if (id.StartsWith("preset-")) { var p = id == "preset-next" ? Presets.Next(S.Presets, S.LastPreset) : Presets.Find(S.Presets, id.Substring(7)); if (p == null) return "no such preset"; ApplyPreset(p, null, null); return null; }
+            if (id.StartsWith("layout:")) { var l = Layouts.Named(id.Substring(7)); if (l == null) return "no layout called \"" + id.Substring(7) + "\""; RestoreLayout(l, false); return null; }
             switch (id)
             {
                 case "flyout": OpenFlyout(); return null;
                 case "up": Nudge(S.Step); return null;
                 case "down": Nudge(-S.Step); return null;
+                case "wheel-up": Nudge(WheelStep, false); return null;
+                case "wheel-down": Nudge(-WheelStep, false); return null;
+                case "auto": if (SunPlace == null && !S.AutoBrightness) return "set a city first"; SetAuto(!S.AutoBrightness); return null;
                 case "night": ToggleNight(); return null;
                 case "only": ToggleOnly(null); return null;
                 case "layout-save": SaveLayout(null); return null;
                 case "layout-restore": return RestoreAuto(false) == null ? "no saved layout for this monitor setup yet" : null;
+                case "rules-apply": return ApplyRulesNow() == null ? LastRuleResult : null;
                 case "profile-restore": return Engine.ActiveGame == null ? "no game profile is on" : RestoreProfileNow();
                 case "settings": OpenMain(null); return null;
             }
             return "unknown item";
         }
 
-        // ---- status.json: monitors and settings only. Never a window title (layouts only ever hold title hashes, and aren't in here).
+        // ---- status.json: monitors and settings only. Never a window title (layouts only ever hold title hashes, and aren't in here);
+        // per-app rules only as a count (they name programs).
         public string StatusJson()
         {
-            var mons = Mons.Select(m => (object)new Dictionary<string, object> {
+            var mons = Physical.Select(m => (object)new Dictionary<string, object> {
                 { "index", m.Index }, { "id", m.Id }, { "name", m.Short }, { "connection", m.Connection }, { "primary", m.Primary },
                 { "width", m.Mode.Width }, { "height", m.Mode.Height }, { "refresh", m.Mode.Hz }, { "hdr", m.HdrOn }, { "hdrSupported", m.HdrSupported },
                 { "brightness", m.CanBrightness ? m.Brightness : -1 }, { "brightnessVia", m.Via }, { "brightnessSupported", m.CanBrightness },
-                { "night", Journal.Current.Gamma != null && Journal.Current.Gamma.ContainsKey(m.Id) } }).ToList();
+                { "night", Journal.Current.Gamma != null && Journal.Current.Gamma.ContainsKey((m.CloneOf ?? m).Id) },
+                { "cloneOf", m.CloneOf == null ? null : (object)m.CloneOf.Index },
+                { "contrastSupported", m.CanContrast }, { "volume", m.CanVolume ? m.Volume : -1 }, { "volumeSupported", m.CanVolume },
+                { "inputSupported", m.CanInput }, { "input", m.CanInput && m.Input > 0 ? Vcp.InputName(m.Input) : null },
+                { "inputs", Vcp.Inputs(m.Vcp).Select(i => i.Value).ToList() }, { "colourPresetSupported", m.CanColorPreset } }).ToList();
             return Family.Json(new Dictionary<string, object> {
                 { "app", "Display" }, { "version", Program.Version }, { "updated", Family.Time(DateTime.Now) }, { "running", !exiting },
                 { "monitors", mons }, { "profileActive", Engine.ActiveName }, { "game", Games.CurrentName }, { "profilesOn", S.ProfilesOn }, { "profileCount", S.Profiles.Count },
@@ -692,6 +1021,11 @@ namespace HallowDisplay
                 { "namedLayouts", Layouts.Data.Named.Select(l => l.Name).ToList() },
                 { "night", new Dictionary<string, object> { { "on", NightWanted }, { "scheduled", S.NightScheduled }, { "from", S.NightFrom }, { "to", S.NightTo }, { "kelvin", S.NightKelvin } } },
                 { "onlyThisScreen", OnlyKeep == null ? null : (object)Mons.Where(m => m.Id == OnlyKeep).Select(m => m.Index).FirstOrDefault() },
+                { "fadeMs", S.FadeMs }, { "wheelStep", WheelStep },
+                { "presets", S.Presets.Select(p => (object)new Dictionary<string, object> { { "id", p.Id }, { "name", p.Name } }).ToList() }, { "lastPreset", S.LastPreset },
+                { "auto", new Dictionary<string, object> { { "on", S.AutoBrightness }, { "placeSet", SunPlace != null }, { "level", S.AutoBrightness ? AutoLevelNow : -1 }, { "dayLevel", S.DayLevel }, { "nightLevel", S.NightLevel },
+                    { "pausedForGame", AutoPausedForGame }, { "heldUntil", AutoHoldUntil.HasValue ? Family.Time(AutoHoldUntil.Value) : null } } },
+                { "appRules", S.AppRules.Count(r => r.On) },
                 { "hotkeys", Keys }, { "hotkeysTaken", new List<string>(TakenKeys) }, { "trayHosted", hostedByHub }, { "look", Look.IsLight ? "light" : "dark" },
                 { "lastCrash", Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null } });
         }
@@ -699,8 +1033,9 @@ namespace HallowDisplay
         public void WriteStatus(bool force)
         {
             if (SnapMode) return;
-            var key = string.Join(",", Mons.Select(m => m.Id + m.Mode + m.HdrOn + m.Brightness + m.CanBrightness + m.Short)) + "|" + Engine.ActiveGame + Games.Current + S.ProfilesOn + S.Profiles.Count + Engine.TrialRunning + S.AutoLayouts + Layouts.Data.Auto.Count + Layouts.Data.Named.Count
-                + NightWanted + S.NightScheduled + S.NightFrom + S.NightTo + S.NightKelvin + (Journal.Current.Gamma == null ? 0 : Journal.Current.Gamma.Count) + OnlyKeep + string.Join(",", Keys.Values) + string.Join(",", TakenKeys) + hostedByHub + Look.IsLight + exiting;
+            var key = string.Join(",", Physical.Select(m => m.Id + m.Mode + m.HdrOn + m.Brightness + m.CanBrightness + m.Short + m.Volume + m.Input)) + "|" + Engine.ActiveGame + Games.Current + S.ProfilesOn + S.Profiles.Count + Engine.TrialRunning + S.AutoLayouts + Layouts.Data.Auto.Count + Layouts.Data.Named.Count
+                + NightWanted + S.NightScheduled + S.NightFrom + S.NightTo + S.NightKelvin + (Journal.Current.Gamma == null ? 0 : Journal.Current.Gamma.Count) + OnlyKeep + string.Join(",", Keys.Values) + string.Join(",", TakenKeys) + hostedByHub + Look.IsLight + exiting
+                + S.FadeMs + S.Step + string.Join(",", S.Presets.Select(p => p.Name)) + S.LastPreset + S.AutoBrightness + S.SunPlace + S.DayLevel + S.NightLevel + AutoPausedForGame + AutoHoldUntil + S.AppRules.Count(r => r.On);
             if (!force && key == lastStatus) return; lastStatus = key;
             if (statusSoon == null) { statusSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; statusSoon.Tick += (s, e) => { statusSoon.Stop(); var json = StatusJson(); new Thread(() => Family.WriteStatus(json)) { IsBackground = true }.Start(); }; }
             statusSoon.Stop(); statusSoon.Start();
@@ -753,6 +1088,7 @@ namespace HallowDisplay
             PutEverythingBack();
             try { WriteStatusNow(); } catch { }
             Family.Stopping = true;
+            if (rulesTimer != null) rulesTimer.Stop();
             if (pump != null) pump.Dispose();
             if (hotkeys != null) hotkeys.Dispose();
             if (wheel != null) wheel.Dispose();
@@ -763,7 +1099,7 @@ namespace HallowDisplay
             Application.Current.Shutdown();
         }
         // tests: stop the background bits without touching the WPF application
-        public void StopForTests() { exiting = true; Family.Stopping = true; if (pump != null) pump.Dispose(); if (hotkeys != null) hotkeys.Dispose(); }
+        public void StopForTests() { exiting = true; Family.Stopping = true; if (rulesTimer != null) rulesTimer.Stop(); if (fadeTimer != null) fadeTimer.Stop(); if (pump != null) pump.Dispose(); if (hotkeys != null) hotkeys.Dispose(); }
         // --snap and tests: monitors and brightness support from the fake hardware, without tray, pipe, timers or hotkeys
         public void PrepareSnap() { Mons = Enumerate(); ProbeAll(false, true); SetupKey = global::HallowDisplay.Layouts.Key(Mons); }
     }

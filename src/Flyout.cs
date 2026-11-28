@@ -58,8 +58,8 @@ namespace HallowDisplay
             if (c.Engine.TrialRunning)
                 sp.Children.Add(Chip("stopwatch", "Waiting for Keep or Go back"));
 
-            foreach (var m in c.Mons) sp.Children.Add(Row(m));
-            var can = c.Mons.Where(m => m.CanBrightness).ToList();
+            foreach (var m in c.Physical) sp.Children.Add(Row(m));
+            var can = c.Physical.Where(m => m.CanBrightness).ToList();
             if (can.Count >= 2)
             {
                 sp.Children.Add(new Border { Height = 1, Background = Ui.Res("Line"), Margin = new Thickness(0, 4, 0, 10) });
@@ -73,6 +73,23 @@ namespace HallowDisplay
                 all.ValueChanged += (s, e) => { if (updating) return; var v = (int)Math.Round(all.Value); c.SetAll(v); Refresh(); };
                 Wheel(all);
                 sp.Children.Add(all);
+            }
+            // 1.1: presets (every monitor at once, with a fade) and the sun schedule's state
+            if (can.Count > 0)
+            {
+                var pre = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+                foreach (var p in c.S.Presets)
+                {
+                    var pp = p;
+                    var b = new ToggleButton { Content = p.Name, Style = Ui.St("Chip"), IsChecked = p.Id == c.S.LastPreset, Margin = new Thickness(0, 0, 6, 6), ToolTip = p.Name + ": " + p.Summary() };
+                    b.Click += (s, e) => { c.ApplyPreset(pp, null, null); Rebuild(); };
+                    pre.Children.Add(b);
+                }
+                sp.Children.Add(pre);
+                if (c.S.AutoBrightness)
+                {
+                    var at = Ui.Small("Follows the sun: " + c.AutoText().Replace("Now ", "now ")); at.Margin = new Thickness(0, 0, 0, 6); sp.Children.Add(at);
+                }
             }
             // footer
             var foot = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -104,13 +121,13 @@ namespace HallowDisplay
             var top = new DockPanel();
             var val = new TextBlock { FontWeight = FontWeights.SemiBold, Width = 40, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(val, Dock.Right); top.Children.Add(val); values[m.Id] = val;
-            if (c.Mons.Count > 1)
+            if (c.Mons.Count > 1 && m.CloneOf == null)
             {
                 var only = Ui.IconBtn("Only this screen", "Only " + m.Short + " stays on - the others go black (double-click one to bring it back)", () => { CloseQuietly(); c.ToggleOnly(m); });
                 only.Padding = new Thickness(6, 4, 6, 4); only.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(only, Dock.Right); top.Children.Add(only);
             }
             var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var ic = Icons.Make(m.Internal ? "display" : m.Connection == "HDMI" && !m.CanBrightness ? "tv" : "display", 13, m.CanBrightness ? Accent.Brush : Ui.Res("Muted"));
+            var ic = Icons.Make(m.CloneOf != null ? "layer-group" : m.Internal ? "display" : m.Connection == "HDMI" && !m.CanBrightness ? "tv" : "display", 13, m.CanBrightness ? Accent.Brush : Ui.Res("Muted"));
             ic.Margin = new Thickness(0, 0, 8, 0); ic.VerticalAlignment = VerticalAlignment.Center; name.Children.Add(ic);
             name.Children.Add(new TextBlock { Text = m.Short, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center });
             if (m.Primary) name.Children.Add(new TextBlock { Text = "  main", FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center });
@@ -142,7 +159,7 @@ namespace HallowDisplay
             updating = true;
             try
             {
-                foreach (var m in c.Mons)
+                foreach (var m in c.Physical)
                 {
                     TextBlock v; if (values.TryGetValue(m.Id, out v)) v.Text = m.CanBrightness && m.Brightness >= 0 ? m.Brightness + "%" : "-";
                     Slider s; if (sliders.TryGetValue(m.Id, out s) && !s.IsMouseCaptureWithin && m.Brightness >= 0) s.Value = m.Brightness;

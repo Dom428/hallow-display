@@ -18,8 +18,8 @@ namespace HallowDisplay
         public bool Real { get { return true; } }
         readonly object ddcGate = new object();
         readonly List<Phys> handles = new List<Phys>();
-        class Phys { public IntPtr HMon, Handle; public string Device; public uint Max = 100, MaxContrast = 100; public bool Broken; }
-        class Tag { public IntPtr HMon; public string HwId; public uint AdapterLow; public int AdapterHigh; public uint TargetId; public bool Info2; }
+        class Phys { public IntPtr HMon, Handle; public string Device; public int Index; public uint Max = 100, MaxContrast = 100; public bool Broken; }
+        class Tag { public IntPtr HMon; public string HwId; public uint AdapterLow; public int AdapterHigh; public uint TargetId; public bool Info2; public int PhysIndex; }
 
         // ================================================================ enumerate (read only)
         public List<Monitor> Enumerate()
@@ -40,11 +40,25 @@ namespace HallowDisplay
                 var tgt = new DC.TARGET_NAME(); tgt.header = Header(2, Marshal.SizeOf(typeof(DC.TARGET_NAME)), p.targetInfo.adapterId, p.targetInfo.id);
                 DC.DisplayConfigGetDeviceInfo(ref tgt);
                 Tuple<IntPtr, Native.MONITORINFOEX> w;
-                if (!where.TryGetValue(src.viewGdiDeviceName ?? "", out w)) continue;   // a duplicate (clone) target of a monitor already listed
-                if (list.Any(x => string.Equals(x.Device, src.viewGdiDeviceName, StringComparison.OrdinalIgnoreCase))) continue;
+                if (!where.TryGetValue(src.viewGdiDeviceName ?? "", out w)) continue;
                 var tech = p.targetInfo.outputTechnology;
                 var internalPanel = tech == 0x80000000 || tech == 11 || tech == 13 || tech == 6;
                 var hw = HardwareId(tgt.monitorDevicePath);
+                var first = list.FirstOrDefault(x => string.Equals(x.Device, src.viewGdiDeviceName, StringComparison.OrdinalIgnoreCase));
+                if (first != null)
+                {
+                    // 1.1: a duplicate (clone) target of a monitor already listed - its own brightness slider, sharing everything else.
+                    // dxva2 gives the physical monitors of one HMONITOR in its own order; path order is assumed to match it.
+                    var cl = new Monitor
+                    {
+                        Device = first.Device, Bounds = first.Bounds, Work = first.Work, Connection = ConnectionName(tech), Mode = first.Mode, CloneOf = first,
+                        Name = !string.IsNullOrWhiteSpace(tgt.monitorFriendlyDeviceName) ? tgt.monitorFriendlyDeviceName.Trim() : "Display",
+                        Id = (hw ?? "MON") + "-" + Hash4(tgt.monitorDevicePath ?? (src.viewGdiDeviceName + "#" + (first.Clones.Count + 1))), PhysIndex = first.Clones.Count + 1,
+                    };
+                    cl.Native = new Tag { HMon = w.Item1, HwId = hw, AdapterLow = p.targetInfo.adapterId.Low, AdapterHigh = p.targetInfo.adapterId.High, TargetId = p.targetInfo.id, PhysIndex = cl.PhysIndex };
+                    first.Clones.Add(cl);
+                    continue;
+                }
                 var m = new Monitor
                 {
                     Device = src.viewGdiDeviceName, Bounds = w.Item2.rcMonitor.Px, Work = w.Item2.rcWork.Px, Primary = (w.Item2.dwFlags & 1) != 0,
@@ -61,7 +75,7 @@ namespace HallowDisplay
             }
             var ordered = list.OrderByDescending(x => x.Primary).ThenBy(x => x.Bounds.X).ThenBy(x => x.Bounds.Y).ToList();
             for (int i = 0; i < ordered.Count; i++) ordered[i].Index = i + 1;
-            lock (ddcGate) ReleaseHandlesNotIn(ordered);
+            lock (ddcGate) ReleaseHandlesNotIn(ordered.Concat(ordered.SelectMany(x => x.Clones)).ToList());
             return ordered;
         }
 
@@ -154,20 +168,56 @@ namespace HallowDisplay
                     Store(cache, m, false, false, false, null, m.NoBrightnessReason); return;
                 }
                 ph.Max = max; m.Via = "ddc"; m.CanBrightness = true; m.Brightness = Pct(cur, max);
-                if (cached != null) { m.CanContrast = cached.Contrast; m.CanPower = cached.Power; if (m.CanContrast) m.Contrast = ReadVcp(ph, 0x12, true); return; }
+                if (cached != null && cached.Raw != null)
+                {
+                    m.Vcp = Vcp.Parse(cached.Raw);
+                    m.CanContrast = cached.Contrast; m.CanPower = cached.Power; if (m.CanContrast) m.Contrast = ReadVcp(ph, 0x12, true);
+                    Extras(m, ph); return;
+                }
                 uint ctype, ccur, cmax;
-                if (Native.GetVCPFeatureAndVCPFeatureReply(ph.Handle, 0x12, out ctype, out ccur, out cmax) && cmax > 0) { ph.MaxContrast = cmax; m.CanContrast = true; m.Contrast = Pct(ccur, cmax); }
                 var caps = CapsString(ph);
+                m.Vcp = Vcp.Parse(caps);
+                // contrast: it has to answer, and (when the capabilities are known) be listed
+                if ((!m.Vcp.Known || m.Vcp.Has(0x12)) && Native.GetVCPFeatureAndVCPFeatureReply(ph.Handle, 0x12, out ctype, out ccur, out cmax) && cmax > 0) { ph.MaxContrast = cmax; m.CanContrast = true; m.Contrast = Pct(ccur, cmax); }
                 var codes = CapsCache.VcpCodes(caps);
                 var power = CapsCache.VcpValues(caps, "D6");
                 m.CanPower = codes.Contains("D6") && (power == null || power.Contains("04") || power.Contains("05"));
-                Store(cache, m, true, m.CanContrast, m.CanPower, power, null);
+                Store(cache, m, true, m.CanContrast, m.CanPower, power, null, caps);
+                Extras(m, ph);
             }
         }
-        const string NoAnswer = "It didn't answer DDC/CI. Turn DDC/CI on in the monitor's own menu; some cables, docks, KVMs and adapters block it, and TVs usually don't support it.";
-        static void Store(CapsCache c, Monitor m, bool ddc, bool contrast, bool power, string powerValues, string reason)
+        // volume / input / colour preset: reads only, and only for codes the monitor lists
+        void Extras(Monitor m, Phys ph)
         {
-            if (c != null) c.Put(m.Id, new Caps { Ddc = ddc, Brightness = ddc, Contrast = contrast, Power = power, PowerValues = powerValues, Reason = reason });
+            Vcp.FillExtras(m, code =>
+            {
+                uint type, cur, max;
+                if (!Native.GetVCPFeatureAndVCPFeatureReply(ph.Handle, code, out type, out cur, out max)) return null;
+                return new[] { (int)cur, (int)max };
+            });
+        }
+        public int ReadVcp(Monitor m, byte code, out int max)
+        {
+            max = 0;
+            if (m.Via != "ddc" || m.Vcp == null || !m.Vcp.Has(code)) return -1;
+            lock (ddcGate)
+            {
+                var ph = Handle(m); uint type, cur, mx; if (ph == null) return -1;
+                if (!Native.GetVCPFeatureAndVCPFeatureReply(ph.Handle, code, out type, out cur, out mx)) return -1;
+                max = (int)mx; return (int)cur;
+            }
+        }
+        public bool WriteVcp(Monitor m, byte code, int value)
+        {
+            if (m.Via != "ddc" || value < 0 || value > 0xFFFF) return false;
+            if (Vcp.WriteRefusal(m.Vcp, code, value) != null) return false;   // never a code (or input / preset value) the monitor didn't list
+            lock (ddcGate) { var ph = Handle(m); return ph != null && Native.SetVCPFeature(ph.Handle, code, (uint)value); }
+        }
+        const string NoAnswer = "It didn't answer DDC/CI. Turn DDC/CI on in the monitor's own menu; some cables, docks, KVMs and adapters block it, and TVs usually don't support it.";
+        static void Store(CapsCache c, Monitor m, bool ddc, bool contrast, bool power, string powerValues, string reason) { Store(c, m, ddc, contrast, power, powerValues, reason, null); }
+        static void Store(CapsCache c, Monitor m, bool ddc, bool contrast, bool power, string powerValues, string reason, string raw)
+        {
+            if (c != null) c.Put(m.Id, new Caps { Ddc = ddc, Brightness = ddc, Contrast = contrast, Power = power, PowerValues = powerValues, Reason = reason, Raw = raw });
         }
         static int Pct(uint cur, uint max) { return max == 0 ? -1 : (int)Math.Round(Math.Min(cur, max) * 100.0 / max); }
 
@@ -205,22 +255,22 @@ namespace HallowDisplay
         public bool WritePower(Monitor m, bool on)
         {
             if (m.Via != "ddc" || !m.CanPower) return false;
-            lock (ddcGate) { var ph = Handle(m); return ph != null && Native.SetVCPFeature(ph.Handle, 0xD6, on ? 1u : 4u); }
+            lock (ddcGate) { var ph = Handle(m); return ph != null && Native.SetVCPFeature(ph.Handle, 0xD6, on ? 1u : (uint)Vcp.StandbyValue(m.Vcp)); }
         }
 
-        // the first physical monitor behind this HMONITOR (one per monitor unless the screens are duplicated)
+        // physical monitor number PhysIndex behind this HMONITOR (one per monitor unless the screens are duplicated - 1.1 keeps them all)
         Phys Handle(Monitor m)
         {
             var t = m.Native as Tag; if (t == null) return null;
-            var have = handles.FirstOrDefault(h => h.HMon == t.HMon && string.Equals(h.Device, m.Device, StringComparison.OrdinalIgnoreCase));
+            var have = handles.FirstOrDefault(h => h.HMon == t.HMon && h.Index == t.PhysIndex && string.Equals(h.Device, m.Device, StringComparison.OrdinalIgnoreCase));
             if (have != null) return have.Broken && have.Handle == IntPtr.Zero ? null : have;
+            if (handles.Any(h => h.HMon == t.HMon && string.Equals(h.Device, m.Device, StringComparison.OrdinalIgnoreCase))) return null;   // asked before: this index doesn't exist
             uint n;
             if (!Native.GetNumberOfPhysicalMonitorsFromHMONITOR(t.HMon, out n) || n == 0) return null;
             var arr = new Native.PHYSICAL_MONITOR[n];
             if (!Native.GetPhysicalMonitorsFromHMONITOR(t.HMon, n, arr)) return null;
-            for (int i = 1; i < arr.Length; i++) { try { Native.DestroyPhysicalMonitor(arr[i].hPhysicalMonitor); } catch { } }
-            var p = new Phys { HMon = t.HMon, Handle = arr[0].hPhysicalMonitor, Device = m.Device };
-            handles.Add(p); return p;
+            for (int i = 0; i < arr.Length; i++) handles.Add(new Phys { HMon = t.HMon, Handle = arr[i].hPhysicalMonitor, Device = m.Device, Index = i });
+            return handles.FirstOrDefault(h => h.HMon == t.HMon && h.Index == t.PhysIndex && string.Equals(h.Device, m.Device, StringComparison.OrdinalIgnoreCase));
         }
         string CapsString(Phys ph)
         {
@@ -236,7 +286,7 @@ namespace HallowDisplay
         {
             foreach (var h in handles.ToList())
             {
-                bool still = now.Any(m => { var t = m.Native as Tag; return t != null && t.HMon == h.HMon && string.Equals(m.Device, h.Device, StringComparison.OrdinalIgnoreCase); });
+                bool still = now.Any(m => { var t = m.Native as Tag; return t != null && t.HMon == h.HMon && string.Equals(m.Device, h.Device, StringComparison.OrdinalIgnoreCase); });   // all physical handles of a live HMONITOR stay
                 if (still) continue;
                 try { if (h.Handle != IntPtr.Zero) Native.DestroyPhysicalMonitor(h.Handle); } catch { }
                 handles.Remove(h);

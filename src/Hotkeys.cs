@@ -91,13 +91,15 @@ namespace HallowDisplay
 
     public static class Hotkeys
     {
-        public static readonly string[] Actions = { "up", "down", "night", "only", "layout" };
+        public static readonly string[] Actions = { "up", "down", "night", "only", "layout", "preset-day", "preset-night", "preset-movie", "preset-next", "auto" };
         public static string Label(string action)
         {
             switch (action)
             {
                 case "up": return "Brighter (every monitor)"; case "down": return "Dimmer (every monitor)"; case "night": return "Night mode on / off";
                 case "only": return "Only this screen on / off"; case "layout": return "Put windows back (this setup's layout)";
+                case "preset-day": return "Brightness preset: Day"; case "preset-night": return "Brightness preset: Night"; case "preset-movie": return "Brightness preset: Movie";
+                case "preset-next": return "Next brightness preset"; case "auto": return "Follow the sun on / off";
             }
             return action;
         }

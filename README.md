@@ -5,6 +5,32 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.1
+
+- **Smooth fades** (Brightness page, 0-1 s, default 0.4 s): presets, hotkeys, Hub and the sun schedule glide to the new level.
+  A fade only keeps updating the *wish*; the 150 ms-per-monitor DDC throttle still decides what goes over the cable, so a
+  1-second fade is about 5 writes and always ends exactly on the target. Sliders you drag and the tray wheel still move at once.
+- **Brightness presets**: Day (80 %), Night (25 %), Movie (50 %) - levels editable - and your own ("Save current levels as a
+  preset", one level per monitor). One click in the flyout or the tray menu, hotkeys (Day / Night / Movie / Next), the pipe
+  (`preset <name>`) and Hub's menu (`invoke preset-<id>`).
+- **Follow the sun**: brightness glides from a night level to a day level around sunrise and back around sunset (30-120
+  minute glide, centred on the sun). Sunrise / sunset are worked out on this PC from a **city on a built-in list (131 places)
+  or "lat, long" you type** - no location service, nothing goes online. It **pauses while a game runs** (and while a game
+  profile is on) and catches up 5 % a minute afterwards; a change by hand holds it until the next glide.
+- **The monitor's own menu over DDC/CI**: **input switching** (VCP 0x60), **volume** (0x62), **colour preset** (0x14) and
+  contrast - only codes (and, for inputs and presets, only values) the monitor lists in its capabilities string. Switching
+  the input always asks first ("this screen goes away"); over the pipe it needs the word `confirm`.
+- **Hub's wheel**: `invoke wheel-up` / `invoke wheel-down` (half a hotkey step per notch, at once) and
+  `brightness all +5` / `-5` (relative) - see "What Hub ... need to add later".
+- **Layouts**: a **Restore a layout** picker in the tray menu (this setup's layout and every named one); **per-app rules**
+  ("always put Discord on the left half of the DELL") applied once when the app's window appears - never to games,
+  full-screen or admin windows, and nothing moves while a game runs.
+- **Duplicate (clone) mode**: each physical monitor showing the same picture gets **its own brightness slider** (and its own
+  monitor-menu controls) - DDC/CI per physical monitor.
+- Fixes: capabilities strings like `60(0F 11 12 13)62` (no space after a value list - the ZOWIE XL2540K sends this) lost both
+  0x60 and 0x62 in 1.0; DDC standby now uses `05` when a monitor lists only `D6(01 05)` (ZOWIE XL2731). `--probe` also prints
+  the listed VCP codes, inputs, volume and colour presets (still read only).
+
 ## Brightness
 
 - **Tray flyout** (click the icon): one slider per monitor, named from the monitor's EDID ("DELL S2721DGF"). Monitors that share
@@ -97,20 +123,29 @@ mode to Windows' settings.
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Display","version":"1.0","look":"dark"}` |
+| `ping` | `ok {"app":"Display","version":"1.1","look":"dark"}` |
 | `status` | `ok <status.json>` |
 | `open [monitors\|games\|layouts\|night\|settings\|flyout]` | `ok` |
-| `brightness <monitor\|all> <0-100>` (monitor = number, id or part of its name) | `ok {"set":[{"monitor":1,"brightness":40}],"skipped":[{"monitor":3,"reason":"no brightness control"}]}` |
+| `brightness <monitor\|all> <0-100>` (monitor = number, id or part of its name; fades) | `ok {"set":[{"monitor":1,"brightness":40}],"skipped":[{"monitor":3,"reason":"no brightness control"}]}` |
+| `brightness <monitor\|all> +n\|-n` (1.1: relative, at once - Hub's wheel) | same as above, with each monitor's new level |
+| `preset <name\|next>` / `preset list` / `preset save <name>` (1.1) | `ok {"preset":"Night","set":[...],"skipped":[...]}` / `ok {"presets":[{"id":"day","name":"Day",...}]}` |
+| `auto on\|off` / `auto` (1.1: follow the sun) | `ok {"auto":true,"level":62,"text":"Now 62% - London, UK: sunrise 07:41, sunset 15:55"}` |
+| `input <monitor>` / `input <monitor> <input> confirm` (1.1) | `ok {"monitor":2,"inputs":[{"value":"0F","name":"DisplayPort 1","current":true},...]}` / `ok {"monitor":2,"input":"HDMI 1"}` - without `confirm`, an error that says why |
+| `volume <monitor> <0-100>` / `contrast <monitor> <0-100>` / `colour <monitor> [<preset>]` / `caps <monitor>` (1.1) | `ok {"monitor":2,"volume":45}` ... `caps` = the listed VCP codes, inputs and presets (from the cache, no DDC traffic) |
+| `layout list` (1.1) / `rules apply` (1.1) | `ok {"layouts":[{"name":"Work",...}]}` / `ok {"moved":1,"skipped":0,"alreadyThere":2}` |
 | `profile apply [<game>]` / `profile restore` | `ok {"active":"ELDEN RING","problems":null}` / `ok {"restored":true,...}` |
 | `layout save [<name>]` / `layout restore [<name>]` | `ok {"saved":12,"name":null}` / `ok {"moved":9,"skipped":2,"alreadyThere":4,"notOpen":1}` |
 | `night on\|off` | `ok {"night":true}` |
-| `menu` / `invoke <id>` | Hub's tray menu: `flyout`, `up`, `down`, `night`, `only`, `layout-save`, `layout-restore`, `profile-restore`, `settings` |
+| `menu` / `invoke <id>` | Hub's tray menu: `flyout`, `up`, `down`, `night`, `only`, `layout-save`, `layout-restore`, `profile-restore`, `settings`; 1.1: `preset-<id>` (`preset-day`, `preset-night`, `preset-movie`, `preset-custom1` ...), `preset-next`, `auto`, `layout:<name>`, `rules-apply`, and (not in the menu) `wheel-up` / `wheel-down` |
 | `quit` | `ok`, then every display change is put back and it exits |
 
 - **status.json** (`%APPDATA%\HallowDisplay`): `monitors` (index, id, name, connection, primary, width, height, refresh, hdr,
   hdrSupported, brightness, brightnessVia, brightnessSupported, night), `profileActive`, `game`, `profilesOn`, `profileCount`,
   `testRunning`, `autoLayouts`, `layoutKnown`, `layoutSetups`, `namedLayouts`, `night {on, scheduled, from, to, kelvin}`,
-  `onlyThisScreen`, `hotkeys`, `hotkeysTaken`, `trayHosted`, `look`, `lastCrash`. **No window titles, programs or hashes.**
+  `onlyThisScreen`, `hotkeys`, `hotkeysTaken`, `trayHosted`, `look`, `lastCrash`. 1.1 adds per monitor `cloneOf` (the index of
+  the monitor a duplicate shows), `contrastSupported`, `volume`, `volumeSupported`, `inputSupported`, `input`, `inputs`,
+  `colourPresetSupported`; and `fadeMs`, `wheelStep`, `presets`, `lastPreset`, `auto {on, placeSet, level, dayLevel, nightLevel,
+  pausedForGame, heldUntil}`, `appRules` (a count). **No window titles, programs or hashes** (not even the rules' programs).
 - Hub's one tray icon (`tray-host`, `notify Display\t...`), `theme.json` mode + accent (own accent sky blue `#58A6FF`),
   crash reports in `%APPDATA%\HallowDisplay\crashes` (never sent), updates from `Dom428/hallow-display` releases (SHA-256
   checked, asks first; display changes are put back before installing).
@@ -129,8 +164,15 @@ mode to Windows' settings.
     (plus a monitors summary if the card shows one - names / brightness / refresh / hdr only).
   - Card actions: brightness slider(s) via `brightness all <n>`, Night mode (`night on|off`), "Put windows back"
     (`layout restore`), "Stop the game profile" (`profile restore`).
-  - Tray: scroll-over-icon is off while Hub hosts the icon - Hub could forward wheel notches over its icon as `invoke up` /
-    `invoke down`.
+  - **Scroll over the icon (ready on Display's side since 1.1)**: scroll-over-icon is off while Hub hosts the icon, so Hub
+    should forward each wheel notch over its icon to Display as **`invoke wheel-up`** / **`invoke wheel-down`** (half the
+    user's hotkey step - `status.wheelStep` - applied at once, no fade, exactly what scrolling over Display's own icon does).
+    `brightness all +5` / `-5` also works for a fixed step. Display coalesces bursts itself (one DDC write per 150 ms per
+    monitor), so Hub can send one command per notch without throttling; skip it while a full-screen app is in front, like
+    Display does. Hub's own wheel hook should only be on while the pointer is over its icon. Wiring: in Hub's tray wheel
+    handler, `Family.Send("Display", delta > 0 ? "invoke wheel-up" : "invoke wheel-down", 1000)` when Display is the app that
+    owns the wheel (e.g. a "Wheel over the Hallow icon: Display brightness / Mixer volume" setting).
+  - Hub's menu: the `menu` reply now has preset items (`preset-day` ...), `auto` and `layout:<name>` items - shown as they come.
   - `FamilyRestart` restarts it after updates with `--tray` like the others. Before killing it, send `quit` (it puts display
     changes back; a hard kill is still safe because of `restore.json`, but the tint / mode would stay until the next start).
 - **Hallow Setup**
@@ -140,15 +182,33 @@ mode to Windows' settings.
   - Uninstall must call `HallowDisplay.exe --cmd quit` before stopping the process (the package's `Uninstall.ps1` does).
 - **Hallow Remote** - a "Display" panel: a brightness slider per monitor from `status.monitors` (`brightness <index> <n>`,
   greyed where `brightnessSupported` is false), All, Night mode on / off, Only this screen (`invoke only`), Put windows back
-  (`layout restore`, named layouts from `status.namedLayouts`), Stop the game profile (`profile restore`). Remote never gets
-  window information - there's no command that returns it.
+  (`layout restore`, named layouts from `status.namedLayouts`), Stop the game profile (`profile restore`). 1.1: preset buttons
+  from `status.presets` (`preset <id>`), Follow the sun on / off (`auto on|off`, greyed while `status.auto.placeSet` is false),
+  and duplicate screens are ordinary rows (`cloneOf` says which picture they show). Input switching should stay off Remote (or
+  behind its own confirmation) - the screen goes away. Remote never gets window information - there's no command that returns it.
 
 ## Honest limits
 
 - **DDC/CI isn't everywhere.** Many monitors ship with DDC/CI off (turn it on in the OSD); TVs rarely support it; USB /
   DisplayLink docks, many KVM switches, some HDMI-to-DP adapters, HDMI splitters and some Thunderbolt docks don't pass it;
   wireless (Miracast) displays never do. Some monitors answer reads but ignore writes, or need a moment after waking up.
-  Monitors in **duplicate (clone) mode** share one Windows monitor - only the first one gets a slider.
+- **Duplicate (clone) mode** (1.1): each physical monitor gets its own slider, but Windows' DDC/CI API hands out the physical
+  monitors behind one Windows monitor in its own order, with no name attached - Hallow Display assumes it matches the display
+  paths' order. If two duplicated monitors' names look swapped, rename them (Monitors page). Modes, HDR, the night tint and
+  layouts stay with the shared picture.
+- **Input switching** (1.1) takes the screen away: the monitor shows the other input (or "no signal"), the PC can no longer
+  reach it over that cable, and only the monitor's own buttons bring it back. Windows may also treat it as unplugged and move
+  windows. Inputs are only what the monitor lists; vendor-specific values (the ZOWIE XL2540K lists `0x13`) are shown by number,
+  not guessed. Some monitors list inputs they don't have, or ignore 0x60 writes.
+- **Volume / colour presets** (1.1) only where listed; volume needs speakers or a headphone jack on the monitor. A colour preset
+  change may reset the monitor's own brightness / contrast (Hallow Display reads them again on "Check again").
+- **Follow the sun** (1.1): the built-in list has 131 cities - for anywhere else type coordinates. Times are computed for
+  this PC's time zone (a city in another time zone gives that place's sun at this PC's clock). Accuracy is about a minute.
+  Every monitor gets the same level; per-monitor curves aren't there yet.
+- **Per-app rules** (1.1) are applied once per window, ~1.5-3.5 s after it appears (rules are checked every 2 s, only while
+  any rule is on). An app that repositions itself later wins; UWP / packaged apps may ignore placement (as for layouts).
+- **Caps cache** (1.1): the first 1.1 start asks each DDC/CI monitor for its capabilities once more (1.0's cache didn't keep the
+  whole string) - a second or two per monitor, off the UI thread.
 - **DDC writes wear EEPROM** on some cheap monitors (they save every change); the 150 ms throttle and coalescing keep the count
   low, but holding a hotkey down still makes several writes.
 - **Laptop brightness** works only where Windows offers WMI brightness (most laptops; some graphics drivers don't).
@@ -179,8 +239,11 @@ HallowDisplay.exe --snap snaps   # dark + light PNGs of every window from made-u
 
 Every hardware call goes through `IDisplayHardware` / `IWindowSystem` / `IProcessSource` (`src\Hardware.cs`). Tests, `--snap`
 and test mode (`HALLOW_DISPLAY_TESTDIR` = data folder, its own pipe and mutex, no hotkeys, no tray) use **fake** monitors
-(a laptop panel on WMI, a DisplayPort monitor with DDC/CI and HDR, an HDMI TV without DDC/CI), fake windows and fake processes -
-they never change a real mode, HDR state, gamma ramp, brightness, power state or window. Tests delete every file they write.
+(a laptop panel on WMI, a DisplayPort monitor with DDC/CI and HDR, an HDMI TV without DDC/CI; 1.1's tests and `--snap` also
+duplicate the DisplayPort monitor onto a second physical screen), fake windows and fake processes - they never change a real
+mode, HDR state, gamma ramp, brightness, input, volume, power state or window. Tests delete every file they write.
+`tests\NewTests.cs` (1.1) checks fades against the throttle, presets, the sun maths against published tables, the brightness
+schedule, VCP parsing (including the capabilities strings real ZOWIE XL2540K / XL2731 monitors send), per-app rules and clone mode.
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded);
 `tools\make-icon.ps1` draws `src\hallow.ico`.
 

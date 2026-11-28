@@ -69,6 +69,15 @@ namespace HallowDisplay
         public string NoBrightnessReason;
         public int Brightness = -1, Contrast = -1;
         public bool Probed;
+        // 1.1: the monitor's own menu over DDC/CI - only what its capabilities string lists (see Vcp.cs)
+        public VcpInfo Vcp;
+        public bool CanVolume, CanInput, CanColorPreset;
+        public int Volume = -1, VolumeMax = 100, Input = -1, ColorPreset = -1;
+        // 1.1: duplicate (clone) mode - one Windows monitor, several physical screens. The extra screens hang off the first one
+        // (Clones) and get their own brightness slider; they share its picture, so modes, HDR, night tint and layouts stay with it.
+        public Monitor CloneOf;
+        public readonly List<Monitor> Clones = new List<Monitor>();
+        public int PhysIndex;        // which physical monitor behind the Windows monitor (0 = the first)
         public object Native;        // the real hardware's handles (never used by the fakes)
         public string Label;         // what the window shows: your own name for it, or Name with "(left)" etc. when two share a name
         public string Short { get { return !string.IsNullOrEmpty(Label) ? Label : string.IsNullOrEmpty(Name) ? "Display " + Index : Name; } }
@@ -83,7 +92,9 @@ namespace HallowDisplay
         bool WriteBrightness(Monitor m, int percent);
         int ReadContrast(Monitor m);
         bool WriteContrast(Monitor m, int percent);
-        bool WritePower(Monitor m, bool on);               // DDC VCP 0xD6 (on = 01, standby = 04)
+        bool WritePower(Monitor m, bool on);               // DDC VCP 0xD6 (on = 01, standby = 04, or 05 when that's all it lists)
+        int ReadVcp(Monitor m, byte code, out int max);    // 1.1: raw current value of a listed VCP code (-1 = no answer)
+        bool WriteVcp(Monitor m, byte code, int value);    // 1.1: refused unless the monitor lists the code (and, for 0x60 / 0x14, the value)
         List<DisplayMode> Modes(Monitor m);                // only the modes the monitor and driver report
         int TestMode(Monitor m, DisplayMode d);            // ChangeDisplaySettingsEx(CDS_TEST): DispChange.*
         int SetMode(Monitor m, DisplayMode d, bool persist);   // persist = written to Windows' settings (only after "Keep")
@@ -125,6 +136,9 @@ namespace HallowDisplay
         public bool PoweredOn = true;
         public ushort[] Gamma = NightMath.Identity();
         public double GammaLimit = 1.0;   // the warmest tint (0..1 of the requested strength) this fake "Windows" accepts
+        public string Caps;               // 1.1: the made-up MCCS capabilities string (null = none)
+        public Dictionary<byte, int> Vcp = new Dictionary<byte, int>();   // raw values of the other VCP codes (input, volume, colour preset)
+        public int VolumeMax = 100;
     }
 
     public class FakeDisplay : IDisplayHardware
@@ -146,12 +160,30 @@ namespace HallowDisplay
                 new FakeMonitorState { Ddc = false, Wmi = true, ContrastOk = false, PowerOk = false, Brightness = 80, Modes = ModesOf(new[] { "2560x1600", "1920x1200", "1680x1050", "1280x800" }, new[] { 60, 165 }) });
             f.Add(new Monitor { Id = "DEL-41A8-93be", Name = "DELL S2721DGF", Device = @"\\.\DISPLAY2", Connection = "DisplayPort",
                 Bounds = new PxRect(2560, -160, 2560, 1440), Work = new PxRect(2560, -160, 2560, 1392), Mode = new DisplayMode(2560, 1440, 165) },
-                new FakeMonitorState { Ddc = true, HdrOk = true, Brightness = 65, Contrast = 75, Modes = ModesOf(new[] { "2560x1440", "1920x1080", "1600x900", "1280x720" }, new[] { 60, 120, 144, 165 }) });
+                new FakeMonitorState { Ddc = true, HdrOk = true, Brightness = 65, Contrast = 75, Modes = ModesOf(new[] { "2560x1440", "1920x1080", "1600x900", "1280x720" }, new[] { 60, 120, 144, 165 }),
+                    Caps = DellCaps, Vcp = new Dictionary<byte, int> { { 0x60, 0x0F }, { 0x62, 30 }, { 0x14, 0x05 } } });
             f.Add(new Monitor { Id = "GSM-7726-0d4f", Name = "LG TV SSCR2", Device = @"\\.\DISPLAY3", Connection = "HDMI",
                 Bounds = new PxRect(-1920, 200, 1920, 1080), Work = new PxRect(-1920, 200, 1920, 1032), Mode = new DisplayMode(1920, 1080, 60) },
                 new FakeMonitorState { Ddc = false, NoDdcReason = "It didn't answer DDC/CI. TVs usually don't; on a monitor, turn DDC/CI on in its own menu - some docks and adapters block it.", ContrastOk = false, PowerOk = false, HdrOk = true,
                     Modes = ModesOf(new[] { "1920x1080", "1280x720" }, new[] { 50, 60 }) });
             return f;
+        }
+        // a made-up capabilities string in the style real monitors send (no space after "60(...)" - like the ZOWIE XL2540K)
+        public const string DellCaps = "(prot(monitor)type(LCD)model(S2721DGF)cmds(01 02 03 07 0C E3 F3)vcp(02 04 05 08 10 12 14(04 05 08 0B) 16 18 1A 60(0F 11 12)62 AC AE B6 C6 C8 D6(01 04 05) DC(00 03 05) DF FD)mswhql(1)mccs_ver(2.1))";
+        // 1.1: Three() plus a second physical monitor duplicating (clone mode) the DELL - one Windows monitor, two screens
+        public static FakeDisplay WithClone()
+        {
+            var f = Three();
+            f.AddClone("DEL-41A8-93be", new Monitor { Id = "BNQ-7F8F-21aa", Name = "ZOWIE XL LCD", Connection = "DisplayPort" },
+                new FakeMonitorState { Ddc = true, Brightness = 90, Contrast = 50, Caps = "(prot(monitor)type(LCD)model(XL2540K)vcp(04 08 10 12 14(04 05 08 0B) 60(0F 11 12 13)62 D6(01 04 05))mccs_ver(2.2))",
+                    Vcp = new Dictionary<byte, int> { { 0x60, 0x0F }, { 0x62, 50 }, { 0x14, 0x0B } } });
+            return f;
+        }
+        public readonly Dictionary<string, List<Monitor>> CloneMons = new Dictionary<string, List<Monitor>>();
+        public void AddClone(string parentId, Monitor m, FakeMonitorState s)
+        {
+            List<Monitor> l; if (!CloneMons.TryGetValue(parentId, out l)) CloneMons[parentId] = l = new List<Monitor>();
+            m.PhysIndex = l.Count + 1; l.Add(m); State[m.Id] = s;
         }
         public static List<DisplayMode> ModesOf(string[] sizes, int[] hz)
         {
@@ -166,8 +198,14 @@ namespace HallowDisplay
 
         public List<Monitor> Enumerate()
         {
-            return Mons.Select(m => new Monitor { Index = m.Index, Id = m.Id, Name = m.Name, Device = m.Device, Connection = m.Connection, Bounds = m.Bounds, Work = m.Work,
+            var list = Mons.Select(m => new Monitor { Index = m.Index, Id = m.Id, Name = m.Name, Device = m.Device, Connection = m.Connection, Bounds = m.Bounds, Work = m.Work,
                 Primary = m.Primary, Internal = m.Internal, Mode = m.Mode.Copy(), HdrSupported = S(m).HdrOk, HdrOn = m.HdrOn }).ToList();
+            foreach (var p in list)
+            {
+                List<Monitor> cl; if (!CloneMons.TryGetValue(p.Id, out cl)) continue;
+                foreach (var c in cl) p.Clones.Add(new Monitor { Id = c.Id, Name = c.Name, Connection = c.Connection, Device = p.Device, Bounds = p.Bounds, Work = p.Work, Mode = p.Mode.Copy(), CloneOf = p, PhysIndex = c.PhysIndex });
+            }
+            return list;
         }
         public void ProbeControls(Monitor m, CapsCache cache, bool fresh)
         {
@@ -175,8 +213,23 @@ namespace HallowDisplay
             if (s.Wmi) { m.Via = "wmi"; m.CanBrightness = true; m.CanContrast = false; m.CanPower = false; }
             else if (s.Ddc) { m.Via = "ddc"; m.CanBrightness = true; m.CanContrast = s.ContrastOk; m.CanPower = s.PowerOk; }
             else { m.Via = null; m.CanBrightness = m.CanContrast = m.CanPower = false; m.NoBrightnessReason = s.NoDdcReason ?? "It didn't answer DDC/CI."; }
-            if (cache != null && m.Via != "wmi") cache.Put(m.Id, new Caps { Ddc = s.Ddc, Brightness = s.Ddc, Contrast = s.Ddc && s.ContrastOk, Power = s.Ddc && s.PowerOk, Reason = m.NoBrightnessReason });
+            if (cache != null && m.Via != "wmi") cache.Put(m.Id, new Caps { Ddc = s.Ddc, Brightness = s.Ddc, Contrast = s.Ddc && s.ContrastOk, Power = s.Ddc && s.PowerOk, Reason = m.NoBrightnessReason, Raw = s.Ddc ? s.Caps : null });
             m.Brightness = m.CanBrightness ? s.Brightness : -1; m.Contrast = m.CanContrast ? s.Contrast : -1; m.Probed = true;
+            m.Vcp = s.Ddc ? HallowDisplay.Vcp.Parse(s.Caps) : null;
+            var mm = m; int max;
+            HallowDisplay.Vcp.FillExtras(m, code => { var v = ReadVcp(mm, code, out max); return v < 0 ? null : new[] { v, max }; });
+        }
+        public int ReadVcp(Monitor m, byte code, out int max)
+        {
+            var s = S(m); max = code == 0x62 ? s.VolumeMax : 0xFF; int v;
+            if (!s.Ddc || m.Vcp == null || !m.Vcp.Has(code)) return -1;
+            return s.Vcp.TryGetValue(code, out v) ? v : -1;
+        }
+        public bool WriteVcp(Monitor m, byte code, int value)
+        {
+            var s = S(m);
+            if (!s.Ddc || HallowDisplay.Vcp.WriteRefusal(HallowDisplay.Vcp.Parse(s.Caps), code, value) != null) return false;
+            Change("vcp " + m.Id + " " + code.ToString("X2") + "=" + value.ToString("X2")); WriteCount++; s.Vcp[code] = value; return true;
         }
         public int ReadBrightness(Monitor m) { var s = S(m); return s.Ddc || s.Wmi ? s.Brightness : -1; }
         public bool WriteBrightness(Monitor m, int v) { var s = S(m); if (!s.Ddc && !s.Wmi) return false; Change("brightness " + m.Id + " " + v); WriteCount++; s.Brightness = v; return true; }

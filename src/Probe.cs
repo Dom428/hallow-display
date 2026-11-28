@@ -51,6 +51,13 @@ namespace HallowDisplay
                 var ms = sw2.ElapsedMilliseconds;
                 if (m.Via == "ddc") o.WriteLine("    DDC/CI yes: brightness " + m.Brightness + "%" + (m.CanContrast ? ", contrast " + m.Contrast + "%" : ", no contrast") + (m.CanPower ? ", power (D6) listed" : ", no power control listed") + "  (" + ms + " ms incl. capabilities)");
                 else o.WriteLine("    DDC/CI no: " + m.NoBrightnessReason + "  (" + ms + " ms)");
+                if (m.Vcp != null && m.Vcp.Known)
+                {
+                    o.WriteLine("    VCP codes listed: " + string.Join(" ", m.Vcp.Codes));
+                    o.WriteLine("    menu over DDC/CI: " + (m.CanInput ? "inputs " + string.Join(", ", Vcp.Inputs(m.Vcp).Select(i => i.Value)) + (m.Input > 0 ? " (now " + Vcp.InputName(m.Input) + ")" : "") : "no input list")
+                        + (m.CanVolume ? ", volume " + m.Volume + "%" : ", no volume") + (m.CanColorPreset ? ", colour presets " + string.Join(", ", Vcp.ColorPresets(m.Vcp).Select(i => i.Value)) : ", no colour presets"));
+                }
+                foreach (var cl in m.Clones) o.WriteLine("    also shown on (duplicate): " + cl.Name + "  [" + cl.Id + "]  physical monitor #" + (cl.PhysIndex + 1));
                 if (m.Via != "ddc" || ms > 6000) { if (ms > 6000) { ddcOk = false; o.WriteLine("    (slow answer - no more DDC/CI reads)"); } }
             }
             hw.Dispose();

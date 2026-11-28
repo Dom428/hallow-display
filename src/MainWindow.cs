@@ -17,8 +17,9 @@ namespace HallowDisplay
     {
         readonly Controller c;
         public string Page = "monitors";
-        static readonly string[] Pages = { "monitors", "games", "layouts", "night", "settings" };
-        static readonly string[] PageNames = { "Monitors", "Game profiles", "Layouts", "Night mode", "Settings" };
+        static readonly string[] Pages = { "monitors", "brightness", "games", "layouts", "night", "settings" };
+        static readonly string[] PageNames = { "Monitors", "Brightness", "Game profiles", "Layouts", "Night mode", "Settings" };
+        public static string[] PageIds { get { return Pages.ToArray(); } }
         readonly Dictionary<string, Slider> bright = new Dictionary<string, Slider>();
         readonly Dictionary<string, TextBlock> brightVal = new Dictionary<string, TextBlock>();
         readonly Dictionary<string, TextBox> keyBoxes = new Dictionary<string, TextBox>();
@@ -73,6 +74,7 @@ namespace HallowDisplay
             var sp = new StackPanel { Margin = new Thickness(26, 20, 26, 26) };
             switch (Page)
             {
+                case "brightness": BrightnessPage(sp); break;
                 case "games": GamesPage(sp); break;
                 case "layouts": LayoutsPage(sp); break;
                 case "night": NightPage(sp); break;
@@ -86,7 +88,7 @@ namespace HallowDisplay
             updating = true;
             try
             {
-                foreach (var m in c.Mons)
+                foreach (var m in c.Physical)
                 {
                     Slider s; if (bright.TryGetValue(m.Id, out s) && !s.IsMouseCaptureWithin && m.Brightness >= 0) s.Value = m.Brightness;
                     TextBlock t; if (brightVal.TryGetValue(m.Id, out t)) t.Text = m.Brightness >= 0 ? m.Brightness + "%" : "-";
@@ -146,20 +148,7 @@ namespace HallowDisplay
             top.Children.Add(t); sp.Children.Add(top);
             sp.Children.Add(Ui.Small(m.Mode + "  ·  " + m.Connection + "  ·  #" + m.Index + "  ·  " + m.Id));
 
-            // brightness / contrast
-            if (m.CanBrightness)
-            {
-                sp.Children.Add(SliderRow("Brightness", m.Brightness, v => c.SetBrightness(m, v), m.Id, m.Via == "wmi" ? "Windows' brightness control for this built-in panel" : "DDC/CI (VCP 0x10)"));
-                if (m.CanContrast) sp.Children.Add(SliderRow("Contrast", m.Contrast, v => c.SetContrast(m, v), null, "DDC/CI (VCP 0x12)"));
-            }
-            else
-            {
-                var r = new DockPanel { Margin = new Thickness(0, 10, 0, 4) };
-                var again = Ui.Btn("Check again", "Ask the monitor again (after turning DDC/CI on in its menu, or changing the cable)", () => c.CheckAgain(m));
-                again.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(again, Dock.Right); if (!m.Internal) r.Children.Add(again);
-                r.Children.Add(new TextBlock { Text = "No brightness control.  " + (m.Probed ? m.NoBrightnessReason : "Asking the monitor..."), TextWrapping = TextWrapping.Wrap, Foreground = Pal.B("#FFB060"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
-                sp.Children.Add(r);
-            }
+            Controls(sp, m);
 
             // resolution / refresh
             List<DisplayMode> modes; try { modes = c.Hw.Modes(m); } catch { modes = new List<DisplayMode>(); }
@@ -199,7 +188,73 @@ namespace HallowDisplay
                 hd.Margin = new Thickness(0, 10, 0, 0); hd.IsEnabled = !c.Engine.TrialRunning; sp.Children.Add(hd);
             }
             else sp.Children.Add(Ui.Small("No HDR on this monitor (or Windows doesn't report it)."));
+
+            // 1.1: duplicate (clone) mode - the other physical screens showing this picture, each with its own brightness
+            foreach (var cl in m.Clones)
+            {
+                var cc = cl;
+                sp.Children.Add(new Border { Height = 1, Background = Ui.Res("Line"), Margin = new Thickness(0, 14, 0, 10) });
+                var ct = new DockPanel();
+                var cren = Ui.Btn("Rename...", "Give this screen your own name", () => { var n = Prompt.Ask(this, "Rename monitor", "A name for " + (cc.Name ?? "this monitor") + " (empty = its own name):", cc.Short); if (n != null) c.Rename(cc, n); });
+                DockPanel.SetDock(cren, Dock.Right); ct.Children.Add(cren);
+                var cn = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var ci = Icons.Make("layer-group", 13, Accent.Brush); ci.Margin = new Thickness(0, 0, 8, 0); ci.VerticalAlignment = VerticalAlignment.Center; cn.Children.Add(ci);
+                cn.Children.Add(new TextBlock { Text = cl.Short, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                cn.Children.Add(Chip("DUPLICATE", false));
+                ct.Children.Add(cn); sp.Children.Add(ct);
+                sp.Children.Add(Ui.Small("Shows the same picture (duplicate mode) - a separate physical monitor, so it has its own brightness over DDC/CI.  ·  " + cl.Connection + "  ·  #" + cl.Index + "  ·  " + cl.Id));
+                Controls(sp, cl);
+            }
             return Ui.Card(sp);
+        }
+        // brightness, contrast and (1.1) the monitor's own menu - volume, colour preset, input - only where its capabilities list them
+        void Controls(StackPanel sp, Monitor m)
+        {
+            if (m.CanBrightness)
+            {
+                sp.Children.Add(SliderRow("Brightness", m.Brightness, v => c.SetBrightness(m, v), m.Id, m.Via == "wmi" ? "Windows' brightness control for this built-in panel" : "DDC/CI (VCP 0x10)"));
+                if (m.CanContrast) sp.Children.Add(SliderRow("Contrast", m.Contrast, v => c.SetContrast(m, v), null, "DDC/CI (VCP 0x12)"));
+                if (m.CanVolume) sp.Children.Add(SliderRow("Volume", m.Volume, v => c.SetVolume(m, v), null, "The monitor's own speakers / headphone jack (VCP 0x62)"));
+            }
+            else
+            {
+                var r = new DockPanel { Margin = new Thickness(0, 10, 0, 4) };
+                var again = Ui.Btn("Check again", "Ask the monitor again (after turning DDC/CI on in its menu, or changing the cable)", () => c.CheckAgain(m));
+                again.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(again, Dock.Right); if (!m.Internal) r.Children.Add(again);
+                r.Children.Add(new TextBlock { Text = "No brightness control.  " + (m.Probed ? m.NoBrightnessReason : "Asking the monitor..."), TextWrapping = TextWrapping.Wrap, Foreground = Pal.B("#FFB060"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
+                sp.Children.Add(r);
+                return;
+            }
+            if (m.Via != "ddc") return;
+            var extras = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            if (m.CanColorPreset)
+            {
+                var presets = Vcp.ColorPresets(m.Vcp);
+                extras.Children.Add(new TextBlock { Text = "Colour preset", Width = 100, VerticalAlignment = VerticalAlignment.Center });
+                var cp = new ComboBox { Style = Ui.St("Combo"), Width = 150, Margin = new Thickness(0, 0, 18, 0), ItemsSource = presets.Select(x => x.Value).ToList(), ToolTip = "The monitor's own colour presets (VCP 0x14) - only the ones it lists" };
+                var cur = presets.FindIndex(x => x.Key == m.ColorPreset); cp.SelectedIndex = cur;
+                cp.SelectionChanged += (s, e) => { if (cp.SelectedIndex < 0 || presets[cp.SelectedIndex].Key == m.ColorPreset) return; var err = c.SetColorPreset(m, presets[cp.SelectedIndex].Key); if (err != null) MessageBox.Show(this, err, "Hallow Display"); };
+                extras.Children.Add(cp);
+            }
+            if (m.CanInput)
+            {
+                var inputs = Vcp.Inputs(m.Vcp);
+                extras.Children.Add(new TextBlock { Text = "Input", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+                var ip = new ComboBox { Style = Ui.St("Combo"), Width = 150, Margin = new Thickness(0, 0, 8, 0), ItemsSource = inputs.Select(x => x.Value + (x.Key == m.Input ? "  (now)" : "")).ToList(), ToolTip = "Inputs the monitor lists (VCP 0x60)" };
+                ip.SelectedIndex = inputs.FindIndex(x => x.Key == m.Input);
+                var go = Ui.Btn("Switch...", "Switch this monitor to the picked input - asks first, because this screen goes away", null);
+                go.IsEnabled = false;
+                ip.SelectionChanged += (s, e) => go.IsEnabled = ip.SelectedIndex >= 0 && inputs[ip.SelectedIndex].Key != m.Input;
+                go.Click += (s, e) =>
+                {
+                    if (ip.SelectedIndex < 0) return; var want = inputs[ip.SelectedIndex];
+                    if (!InputConfirm.Ask(this, m.Short, m.Input > 0 ? Vcp.InputName(m.Input) : null, want.Value)) return;
+                    var err = c.SwitchInput(m, want.Key); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh();
+                };
+                extras.Children.Add(ip); extras.Children.Add(go);
+            }
+            if (extras.Children.Count > 0) sp.Children.Add(extras);
+            else if (m.Vcp != null && m.Vcp.Known) sp.Children.Add(Ui.Small("Its menu over DDC/CI lists no input, volume or colour preset controls."));
         }
         FrameworkElement SliderRow(string label, int value, Action<int> set, string id, string tip)
         {
@@ -213,6 +268,124 @@ namespace HallowDisplay
             Put(g, sl, 1); Put(g, val, 2);
             if (id != null) { bright[id] = sl; brightVal[id] = val; }
             return g;
+        }
+
+        // ================================================================ 1.1: brightness - presets, fades, follow the sun
+        void BrightnessPage(StackPanel sp)
+        {
+            H1("Brightness", "Presets that set every monitor at once, smooth fades, and brightness that follows sunrise and sunset - worked out on this PC from the place you type in.", sp);
+            var s = c.S;
+            var pc = new StackPanel(); pc.Children.Add(Ui.Label("PRESETS"));
+            pc.Children.Add(Ui.Small("One click sets every monitor - here, in the flyout, the tray menu, with a hotkey (Settings) or from Hub (preset <name>)."));
+            foreach (var p in s.Presets) pc.Children.Add(PresetRow(p));
+            var addp = Ui.Btn("Save current levels as a preset...", "Remember every monitor's brightness right now under a name", () => { var n = Prompt.Ask(this, "New brightness preset", "A name for the current brightness levels (an existing name is updated):", ""); if (!string.IsNullOrWhiteSpace(n)) { c.SavePresetFromCurrent(n); Refresh(); } });
+            addp.Margin = new Thickness(0, 8, 0, 0); addp.HorizontalAlignment = HorizontalAlignment.Left; pc.Children.Add(addp);
+            sp.Children.Add(Ui.Card(pc));
+
+            var fc = new StackPanel(); fc.Children.Add(Ui.Label("FADES"));
+            var fr = Row2(100);
+            Put(fr, new TextBlock { Text = "Fade time", VerticalAlignment = VerticalAlignment.Center }, 0);
+            var fv = new TextBlock { Text = FadeText(s.FadeMs), FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            var fs = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = FadeMath.MaxMs, Value = s.FadeMs, TickFrequency = 100, IsSnapToTickEnabled = true, Foreground = Accent.FillBrush, VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(fs, "Fade time");
+            fs.ValueChanged += (o, e) => { s.FadeMs = (int)fs.Value; fv.Text = FadeText(s.FadeMs); s.Save(); c.WriteStatus(false); };
+            Put(fr, fs, 1); Put(fr, fv, 2); fc.Children.Add(fr);
+            fc.Children.Add(Ui.Small("Presets, hotkeys, Hub and the sun schedule glide to the new level. DDC/CI takes about one change every 0.2 s per monitor (the 150 ms gap is kept), so a 1-second fade is about 5 steps; a slider you drag, and scrolling over the icon, still move at once."));
+            sp.Children.Add(Ui.Card(fc));
+
+            var ac = new StackPanel(); ac.Children.Add(Ui.Label("FOLLOW THE SUN"));
+            ac.Children.Add(Ui.Switch("Change brightness with sunrise and sunset", s.AutoBrightness, v => { c.SetAuto(v); Refresh(); }));
+            var where = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            where.Children.Add(new TextBlock { Text = "Where", Width = 100, VerticalAlignment = VerticalAlignment.Center });
+            var place = new TextBox { Style = Ui.St("Field"), Text = s.SunPlace, Width = 240, ToolTip = "A city (London, New York, Tokyo ...) or latitude, longitude (51.5, -0.12 or 40.7N 74.0W)" };
+            var found = c.SunPlace;
+            var res = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, MaxWidth = 330,
+                Text = found != null ? found.Name + "  (" + found.Lat.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ", " + found.Lon.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")" : s.SunPlace.Length == 0 ? "Type a city or lat, long" : "Not found - try a nearby big city, or lat, long",
+                Foreground = found == null && s.SunPlace.Length > 0 ? Pal.B("#FFB060") : Ui.Res("Muted") };
+            place.LostKeyboardFocus += (o, e) => { if (place.Text.Trim() == s.SunPlace) return; s.SunPlace = place.Text.Trim(); s.Save(); c.ResumeAuto(); Dispatcher.BeginInvoke(new Action(Refresh)); };
+            place.KeyDown += (o, e) => { if (e.Key == Key.Enter) { Keyboard.ClearFocus(); FocusManager.SetFocusedElement(this, this); } };
+            where.Children.Add(place); where.Children.Add(res); ac.Children.Add(where);
+            var apply = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            apply.Tick += (o, e) => { apply.Stop(); s.Save(); c.ResumeAuto(); };
+            ac.Children.Add(LevelRow("Day level", s.DayLevel, v => { s.DayLevel = v; apply.Stop(); apply.Start(); }));
+            ac.Children.Add(LevelRow("Night level", s.NightLevel, v => { s.NightLevel = v; apply.Stop(); apply.Start(); }));
+            var tr = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            tr.Children.Add(new TextBlock { Text = "Glide", Width = 100, VerticalAlignment = VerticalAlignment.Center });
+            var mins = new[] { 30, 60, 90, 120 };
+            var tc = new ComboBox { Style = Ui.St("Combo"), Width = 230, ItemsSource = mins.Select(x => x + " minutes around sunrise / sunset").ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(mins, s.SunTransition)) };
+            tc.SelectionChanged += (o, e) => { s.SunTransition = mins[Math.Max(0, tc.SelectedIndex)]; s.Save(); c.ResumeAuto(); Refresh(); };
+            tr.Children.Add(tc); ac.Children.Add(tr);
+            var today = c.SunToday;
+            if (today != null) ac.Children.Add(Curve(today));
+            var state = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            if (s.AutoBrightness && c.AutoHoldUntil.HasValue) { var rb = Ui.Btn("Follow the sun again now", "Stop holding the level you set by hand", () => { c.ResumeAuto(); Refresh(); }); rb.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(rb, Dock.Right); state.Children.Add(rb); }
+            state.Children.Add(new TextBlock { Text = c.AutoText(), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+            ac.Children.Add(state);
+            ac.Children.Add(Note("Every monitor goes to the same level. It pauses while a game runs (a game profile's brightness wins) and catches up slowly afterwards, 5 % a minute; a change by hand holds it until the next glide. Sunrise and sunset are worked out on this PC from the built-in city list or your coordinates - nothing goes online - and shown in this PC's time zone.", "circle-info", false));
+            sp.Children.Add(Ui.Card(ac));
+        }
+        static string FadeText(int ms) { return ms <= 0 ? "off" : (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"; }
+        FrameworkElement LevelRow(string label, int value, Action<int> changed)
+        {
+            var g = Row2(100); g.Margin = new Thickness(0, 8, 0, 0);
+            Put(g, new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, 0);
+            var sl = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = 100, Value = value, Foreground = Accent.FillBrush, VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(sl, label);
+            var val = new TextBlock { Text = value + "%", FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            sl.ValueChanged += (s, e) => { var v = (int)Math.Round(sl.Value); val.Text = v + "%"; changed(v); };
+            Put(g, sl, 1); Put(g, val, 2); return g;
+        }
+        // today's curve: night level, glide up around sunrise, day level, glide down around sunset - and a mark for now
+        FrameworkElement Curve(SunTimes t)
+        {
+            const double W = 560, H = 70;
+            var cv = new Canvas { Width = W, Height = H + 16, Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = false };
+            var day = c.Now().Date; var pts = new PointCollection();
+            for (int i = 0; i <= 24 * 6; i++)
+            {
+                var at = day.AddMinutes(i * 10); var lv = SunSchedule.LevelAt(at, t, c.S.DayLevel, c.S.NightLevel, c.S.SunTransition);
+                pts.Add(new Point(i * W / (24 * 6), H - lv * (H - 4) / 100.0 - 2));
+            }
+            cv.Children.Add(new System.Windows.Shapes.Rectangle { Width = W, Height = H, Fill = Pal.B("#211B2A"), RadiusX = 6, RadiusY = 6 });
+            var fill = new PointCollection(pts) { new Point(W, H), new Point(0, H) };
+            cv.Children.Add(new System.Windows.Shapes.Polygon { Points = fill, Fill = Pal.Tint(50, Accent.Hex) });
+            cv.Children.Add(new System.Windows.Shapes.Polyline { Points = pts, Stroke = Accent.Brush, StrokeThickness = 2 });
+            var nowX = (c.Now() - day).TotalMinutes * W / (24 * 60);
+            cv.Children.Add(new System.Windows.Shapes.Line { X1 = nowX, X2 = nowX, Y1 = 0, Y2 = H, Stroke = Ui.Res("Text"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 2 } });
+            foreach (var hh in new[] { 0, 6, 12, 18, 24 })
+            {
+                var lb = new TextBlock { Text = hh.ToString("00") + ":00", FontSize = 10, Foreground = Ui.Res("Muted") };
+                Canvas.SetLeft(lb, Math.Min(W - 28, Math.Max(0, hh * W / 24 - 14))); Canvas.SetTop(lb, H + 2); cv.Children.Add(lb);
+            }
+            return cv;
+        }
+        FrameworkElement PresetRow(BrightnessPreset p)
+        {
+            var d = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(btns, Dock.Right);
+            var ap = Ui.Btn("Apply", "Set every monitor to " + p.Name, () => { c.ApplyPreset(p, null, null); Refresh(); }); ap.Margin = new Thickness(8, 0, 0, 0); btns.Children.Add(ap);
+            if (p.Monitors != null && p.Monitors.Count > 0) { var one = Ui.Btn("One level", "Use one level for every monitor instead", () => { p.Monitors = null; if (p.Level < 0) p.Level = 50; c.S.Save(); Refresh(); }); one.Margin = new Thickness(6, 0, 0, 0); btns.Children.Add(one); }
+            if (!p.BuiltIn) { var del = Ui.IconBtn("Delete", "Delete the " + p.Name + " preset", () => { c.DeletePreset(p); Refresh(); }); del.Margin = new Thickness(6, 0, 0, 0); btns.Children.Add(del); }
+            d.Children.Add(btns);
+            var name = new StackPanel { Width = 150, VerticalAlignment = VerticalAlignment.Center };
+            name.Children.Add(new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            name.Children.Add(new TextBlock { Text = p.Id == c.S.LastPreset ? "used last" : p.BuiltIn ? "built in" : "your own", FontSize = 11, Foreground = Ui.Res("Muted") });
+            DockPanel.SetDock(name, Dock.Left); d.Children.Add(name);
+            if (p.Monitors == null || p.Monitors.Count == 0)
+            {
+                var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+                var val = new TextBlock { Text = p.Level + "%", FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                var sl = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = 100, Value = Math.Max(0, p.Level), Foreground = Accent.FillBrush, VerticalAlignment = VerticalAlignment.Center, ToolTip = "The level " + p.Name + " sets on every monitor" };
+                System.Windows.Automation.AutomationProperties.SetName(sl, p.Name + " preset level");
+                sl.ValueChanged += (o, e) => { p.Level = (int)Math.Round(sl.Value); val.Text = p.Level + "%"; c.S.Save(); };
+                Put(g, sl, 0); Put(g, val, 1); d.Children.Add(g);
+            }
+            else
+            {
+                var parts = p.Monitors.Select(kv => { var m = c.Physical.FirstOrDefault(x => x.Id == kv.Key); return (m != null ? m.Short : "(not connected)") + " " + kv.Value + "%"; });
+                d.Children.Add(new TextBlock { Text = string.Join(",  ", parts), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5, Foreground = Ui.Res("Muted") });
+            }
+            return d;
         }
 
         // ================================================================ game profiles
@@ -322,7 +495,51 @@ namespace HallowDisplay
                     () => { c.RestoreLayout(ll, false); Refresh(); }, () => { c.Layouts.ForgetAuto(ll.Setup); c.WriteStatus(false); Refresh(); }));
             }
             sp.Children.Add(Ui.Card(al));
+            sp.Children.Add(RulesCard());
             sp.Children.Add(Note("Never moved: full-screen windows and games, minimized windows, windows on another virtual desktop, and programs running as administrator (Windows doesn't let a normal app move them). A window that was maximized is maximized on its old monitor again. Windows are recognised by program and window class (and a hash of the title - titles are never stored).", "circle-info", false));
+        }
+        // 1.1: "always put Discord on the left monitor"
+        FrameworkElement RulesCard()
+        {
+            var s = c.S; var rc = new StackPanel(); rc.Children.Add(Ui.Label("PER-APP RULES"));
+            rc.Children.Add(Ui.Switch("Put an app's window on its monitor when it opens", s.AppRulesOn, v => { s.AppRulesOn = v; s.Save(); c.UpdateRulesTimer(); c.WriteStatus(false); }));
+            rc.Children.Add(Ui.Small("Applied once, when a window of that program appears (after a moment, so the app's own placement doesn't undo it) - windows already open stay put. Games, full-screen and administrator windows are never moved, and nothing moves while a game runs: new windows wait until it ends."));
+            if (s.AppRules.Count == 0) { var none = Ui.Small("No rules yet."); none.Margin = new Thickness(0, 8, 0, 0); rc.Children.Add(none); }
+            foreach (var r in s.AppRules.OrderBy(x => x.Process))
+            {
+                var rr = r; var d = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+                var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(btns, Dock.Right);
+                var on = new CheckBox { IsChecked = r.On, Style = Ui.St("Switch"), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "On / off" };
+                System.Windows.Automation.AutomationProperties.SetName(on, r.Process + " rule on");
+                on.Click += (o, e) => { rr.On = on.IsChecked == true; s.Save(); c.UpdateRulesTimer(); c.WriteStatus(false); };
+                btns.Children.Add(on);
+                btns.Children.Add(Ui.IconBtn("Delete", "Delete the rule for " + r.Process, () => { c.RemoveRule(rr); Refresh(); }));
+                d.Children.Add(btns);
+                var m = c.Mons.FirstOrDefault(x => x.Id == r.MonitorId);
+                var t = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                t.Children.Add(new TextBlock { Text = r.Process, FontWeight = FontWeights.SemiBold, Width = 150, TextTrimming = TextTrimming.CharacterEllipsis });
+                t.Children.Add(new TextBlock { Text = "->  " + (m != null ? m.Short : (r.MonitorName ?? "a monitor") + " (not connected)") + ",  " + AppRules.PlaceName(r.Place), Foreground = m != null ? Ui.Res("Text") : Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis });
+                d.Children.Add(t); rc.Children.Add(d);
+            }
+            // add a rule: a program that has a window open now, a monitor, where on it
+            List<string> procs; try { procs = c.Wins.List().Where(w => Layouts.Worth(w) && !string.IsNullOrEmpty(w.Process)).Select(w => AppRules.Key(w.Process)).Distinct().OrderBy(x => x).ToList(); } catch { procs = new List<string>(); }
+            procs = procs.Where(p => !s.AppRules.Any(r => r.Process == p)).ToList();
+            var add = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            var pc = new ComboBox { Style = Ui.St("Combo"), Width = 150, ItemsSource = procs, SelectedIndex = procs.Count > 0 ? 0 : -1, Margin = new Thickness(0, 0, 8, 6), ToolTip = "A program with a window open now" };
+            var mc = new ComboBox { Style = Ui.St("Combo"), Width = 190, ItemsSource = c.Mons.Select(x => x.Short).ToList(), SelectedIndex = c.Mons.Count > 0 ? 0 : -1, Margin = new Thickness(0, 0, 8, 6) };
+            var plc = new ComboBox { Style = Ui.St("Combo"), Width = 150, ItemsSource = AppRules.Places.Select(AppRules.PlaceName).ToList(), SelectedIndex = 0, Margin = new Thickness(0, 0, 8, 6) };
+            var ab = Ui.Btn("Add rule", "Put this program's new windows on that monitor", () =>
+            {
+                if (pc.SelectedIndex < 0 || mc.SelectedIndex < 0) return;
+                var err = c.AddRule(procs[pc.SelectedIndex], c.Mons[mc.SelectedIndex], AppRules.Places[Math.Max(0, plc.SelectedIndex)]);
+                if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh();
+            });
+            ab.Margin = new Thickness(0, 0, 8, 6); ab.IsEnabled = procs.Count > 0;
+            add.Children.Add(pc); add.Children.Add(mc); add.Children.Add(plc); add.Children.Add(ab);
+            if (s.AppRules.Count > 0) { var now = Ui.Btn("Apply rules now", "Move every open window that has a rule (not only new ones)", () => { c.ApplyRulesNow(); Refresh(); }); now.Margin = new Thickness(0, 0, 0, 6); add.Children.Add(now); }
+            rc.Children.Add(add);
+            if (!string.IsNullOrEmpty(c.LastRuleResult)) rc.Children.Add(Ui.Small(c.LastRuleResult));
+            return Ui.Card(rc);
         }
         FrameworkElement LayoutRow(string title, string sub, Action restore, Action forget)
         {

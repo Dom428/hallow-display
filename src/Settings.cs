@@ -59,6 +59,17 @@ namespace HallowDisplay
         [DataMember] public Dictionary<string, string> Keys;     // hotkeys: "" = none, null = default (all none - see Hotkeys)
         [DataMember] public bool WheelOnIcon = true;             // scroll over the tray icon changes every monitor's brightness
         [DataMember] public Dictionary<string, string> MonitorNames;   // monitor id -> your own name for it
+        // ---- 1.1: fades, presets, brightness that follows the sun
+        [DataMember] public int FadeMs = 400;                    // 0 = jump; at most 1000 (DDC/CI allows ~5 steps a second)
+        [DataMember] public List<BrightnessPreset> Presets;      // Day, Night, Movie (always there) + your own
+        [DataMember] public string LastPreset;
+        [DataMember] public bool AutoBrightness;                 // follow sunrise / sunset
+        [DataMember] public string SunPlace = "";                // a city from the built-in list, or "lat, long" - typed in, never looked up online
+        [DataMember] public int DayLevel = 80, NightLevel = 30;
+        [DataMember] public int SunTransition = 60;              // minutes, centred on sunrise / sunset
+        // ---- 1.1: per-app rules
+        [DataMember] public bool AppRulesOn = true;
+        [DataMember] public List<AppRule> AppRules;
         // ---- game profiles
         [DataMember] public bool ProfilesOn = true;
         [DataMember] public Dictionary<string, GameProfile> Profiles;
@@ -81,7 +92,8 @@ namespace HallowDisplay
         [DataMember] public string LastCrashShown;
         [DataMember] public bool TrayHintShown;
 
-        [OnDeserializing] void Defaults(StreamingContext c) { Step = 10; WheelOnIcon = true; ProfilesOn = true; AutoLayouts = true; NightFrom = "21:00"; NightTo = "07:00"; NightKelvin = 3400; UseHallowIcon = true; UseHallowAccent = true; Look = HallowDisplay.Look.Follow; }
+        [OnDeserializing] void Defaults(StreamingContext c) { Step = 10; WheelOnIcon = true; ProfilesOn = true; AutoLayouts = true; NightFrom = "21:00"; NightTo = "07:00"; NightKelvin = 3400; UseHallowIcon = true; UseHallowAccent = true; Look = HallowDisplay.Look.Follow;
+            FadeMs = 400; SunPlace = ""; DayLevel = 80; NightLevel = 30; SunTransition = 60; AppRulesOn = true; }
 
         public void Fix()
         {
@@ -91,6 +103,14 @@ namespace HallowDisplay
             if (NightSkip == null) NightSkip = new List<string>();
             if (MonitorNames == null) MonitorNames = new Dictionary<string, string>();
             if (Step < 1 || Step > 25) Step = 10;
+            FadeMs = FadeMath.Clamp(FadeMs);
+            Presets = HallowDisplay.Presets.Fix(Presets);
+            if (AppRules == null) AppRules = new List<AppRule>();
+            AppRules.RemoveAll(r => r == null || string.IsNullOrWhiteSpace(r.Process));
+            foreach (var r in AppRules) { r.Process = HallowDisplay.AppRules.Key(r.Process); if (!HallowDisplay.AppRules.Places.Contains(r.Place)) r.Place = "keep"; }
+            if (SunPlace == null) SunPlace = "";
+            DayLevel = Math.Max(0, Math.Min(100, DayLevel)); NightLevel = Math.Max(0, Math.Min(100, NightLevel));
+            if (SunTransition < 10 || SunTransition > 180) SunTransition = 60;
             if (NightKelvin < NightMath.Warmest || NightKelvin > NightMath.Neutral) NightKelvin = 3400;
             if (NightMath.Minutes(NightFrom) < 0) NightFrom = "21:00";
             if (NightMath.Minutes(NightTo) < 0) NightTo = "07:00";
