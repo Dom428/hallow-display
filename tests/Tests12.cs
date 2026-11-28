@@ -182,7 +182,7 @@ namespace HallowDisplay.Tests
             Ok(menu.Contains("\"id\":\"temp-warm\"") && menu.Contains("\"id\":\"temp-cool\""), "Hub menu: colour warm / neutral / cool");
             Ok(c.Invoke("temp-neutral") == null && c.Mons.All(m => c.TempFor(m) == 6500) && NightMath.IsIdentity(f.State[DellId].Gamma), "invoke temp-neutral: every monitor back to normal");
             c.OnlyThis(M(c, LapId)); Ok(c.Invoke("screens-back") == null && !c.OnlyOn, "invoke screens-back");
-            Ok(Call(c, "ping").Contains("\"version\":\"1.2\""), "pipe: version 1.2");
+            Ok(Call(c, "ping").Contains("\"version\":\"" + HallowDisplay.Program.Version + "\""), "pipe: version 1.2");
             c.NightOff(); Del();
         }
     }
