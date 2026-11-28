@@ -5,6 +5,31 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.2
+
+- **Brightness OSD**: when a hotkey, scrolling over the tray icon (or Hub's wheel) or a preset changes brightness, a small
+  indicator shows near the tray on the main monitor - one bar when every monitor is at the same level, else a row per monitor
+  (up to four), the preset's name as its title - and fades after ~1.6 s. It never takes focus, clicks go through it, and it is
+  **never shown while a full-screen game (or any full-screen app) is in front**. Settings > Brightness can turn it off (then the
+  1.1 notice is used). Sliders you drag don't show it (you're looking at them).
+- **Colour temperature per monitor** (Night & colour page, the tray's *Colour temperature* menu, a hotkey, the pipe, Hub's menu):
+  **Warm (5000 K), Neutral (6500 K), Cool (7500 K)** or your own with a slider (3000-9300 K). It's the same gamma ramp as night
+  mode: **monitor's own ramp x colour temperature x night tint**, so night mode still works on top and an ICC calibration curve
+  stays underneath. Same safety as night mode: the original ramp goes into `restore.json` before the first change, a weaker
+  ramp is tried when Windows refuses the full one (and the page says how much it allowed), every ramp goes back on quit and
+  after a crash on the next start, and it's re-laid every 30 s (Windows resets ramps on sleep and UAC prompts).
+- **Game profiles can set colour temperature**: a "Colour" row per monitor in the profile editor (Don't change / Warm /
+  Neutral / Cool / 4000 / 5500 / 8500 K). While the game runs it wins over the monitor's own setting; when the game closes the
+  monitor's own colour (and night mode) come back. The profile's summary says what it set.
+- **Hotkeys**: 1.1 already had *Only this screen* and *Put windows back* keys (empty by default, like every key here). 1.2 makes
+  **Only this screen follow the pointer** (press it on another screen and that one stays on instead; on the kept screen it brings
+  every screen back), and adds **All screens back**, **Save this window layout** and **Colour: warm / neutral / cool** (for the
+  screen with the pointer). **Suggest free keys** (Settings > Hotkeys, a button - never automatic) fills the *empty* boxes for
+  brighter / dimmer / only this screen / all screens back / put windows back with Ctrl+Alt+Shift+Up / Down / O / A / L, skipping
+  any key already used, any family key, any that types a character on your keyboard (AltGr) and any another app holds.
+- Pipe: `temp <monitor|all> <warm|neutral|cool|3000-9300>` and `temp`; Hub menu ids `temp-warm` / `temp-neutral` / `temp-cool`
+  and `screens-back` (invoke only); status: per monitor `colourTemp`, and `osd`.
+
 ## What's new in 1.1
 
 - **Smooth fades** (Brightness page, 0-1 s, default 0.4 s): presets, hotkeys, Hub and the sun schedule glide to the new level.
@@ -123,7 +148,7 @@ mode to Windows' settings.
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Display","version":"1.1","look":"dark"}` |
+| `ping` | `ok {"app":"Display","version":"1.2","look":"dark"}` |
 | `status` | `ok <status.json>` |
 | `open [monitors\|games\|layouts\|night\|settings\|flyout]` | `ok` |
 | `brightness <monitor\|all> <0-100>` (monitor = number, id or part of its name; fades) | `ok {"set":[{"monitor":1,"brightness":40}],"skipped":[{"monitor":3,"reason":"no brightness control"}]}` |
@@ -136,7 +161,8 @@ mode to Windows' settings.
 | `profile apply [<game>]` / `profile restore` | `ok {"active":"ELDEN RING","problems":null}` / `ok {"restored":true,...}` |
 | `layout save [<name>]` / `layout restore [<name>]` | `ok {"saved":12,"name":null}` / `ok {"moved":9,"skipped":2,"alreadyThere":4,"notOpen":1}` |
 | `night on\|off` | `ok {"night":true}` |
-| `menu` / `invoke <id>` | Hub's tray menu: `flyout`, `up`, `down`, `night`, `only`, `layout-save`, `layout-restore`, `profile-restore`, `settings`; 1.1: `preset-<id>` (`preset-day`, `preset-night`, `preset-movie`, `preset-custom1` ...), `preset-next`, `auto`, `layout:<name>`, `rules-apply`, and (not in the menu) `wheel-up` / `wheel-down` |
+| `temp <monitor\|all> <warm\|neutral\|cool\|3000-9300>` / `temp` (1.2) | `ok {"set":[{"monitor":1,"kelvin":5000}]}` / `ok {"temp":[{"monitor":1,"kelvin":6500},...]}` |
+| `menu` / `invoke <id>` | Hub's tray menu: `flyout`, `up`, `down`, `night`, `only`, `layout-save`, `layout-restore`, `profile-restore`, `settings`; 1.1: `preset-<id>` (`preset-day`, `preset-night`, `preset-movie`, `preset-custom1` ...), `preset-next`, `auto`, `layout:<name>`, `rules-apply`, and (not in the menu) `wheel-up` / `wheel-down`; 1.2: `temp-warm`, `temp-neutral`, `temp-cool`, and (not in the menu) `screens-back` |
 | `quit` | `ok`, then every display change is put back and it exits |
 
 - **status.json** (`%APPDATA%\HallowDisplay`): `monitors` (index, id, name, connection, primary, width, height, refresh, hdr,
@@ -145,7 +171,8 @@ mode to Windows' settings.
   `onlyThisScreen`, `hotkeys`, `hotkeysTaken`, `trayHosted`, `look`, `lastCrash`. 1.1 adds per monitor `cloneOf` (the index of
   the monitor a duplicate shows), `contrastSupported`, `volume`, `volumeSupported`, `inputSupported`, `input`, `inputs`,
   `colourPresetSupported`; and `fadeMs`, `wheelStep`, `presets`, `lastPreset`, `auto {on, placeSet, level, dayLevel, nightLevel,
-  pausedForGame, heldUntil}`, `appRules` (a count). **No window titles, programs or hashes** (not even the rules' programs).
+  pausedForGame, heldUntil}`, `appRules` (a count). 1.2 adds per monitor `colourTemp` (kelvin; `night` is now true only for the
+  night tint, not for a colour temperature) and `osd`. **No window titles, programs or hashes** (not even the rules' programs).
 - Hub's one tray icon (`tray-host`, `notify Display\t...`), `theme.json` mode + accent (own accent sky blue `#58A6FF`),
   crash reports in `%APPDATA%\HallowDisplay\crashes` (never sent), updates from `Dom428/hallow-display` releases (SHA-256
   checked, asks first; display changes are put back before installing).
@@ -180,6 +207,8 @@ mode to Windows' settings.
     repo `Dom428/hallow-display`; start with Windows = `"<exe>" --tray`.
   - `src\icons\display.png` for the catalogue; `Uninstall.cs` note: "Any display change it made is put back first."
   - Uninstall must call `HallowDisplay.exe --cmd quit` before stopping the process (the package's `Uninstall.ps1` does).
+- **1.2 for Hub / Remote**: colour buttons (`temp all warm|neutral|cool`, or `invoke temp-warm` ...) and "All screens back"
+  (`invoke screens-back`); `status.monitors[].colourTemp` for a per-monitor display.
 - **Hallow Remote** - a "Display" panel: a brightness slider per monitor from `status.monitors` (`brightness <index> <n>`,
   greyed where `brightnessSupported` is false), All, Night mode on / off, Only this screen (`invoke only`), Put windows back
   (`layout restore`, named layouts from `status.namedLayouts`), Stop the game profile (`profile restore`). 1.1: preset buttons
@@ -188,6 +217,15 @@ mode to Windows' settings.
   behind its own confirmation) - the screen goes away. Remote never gets window information - there's no command that returns it.
 
 ## Honest limits
+
+- **Colour temperature (1.2)** has the same limits as night mode: **nothing in HDR** (Windows ignores ramps there), some drivers
+  ignore ramps, Windows may allow only part of a strong change (3000 K or 9300 K), and Windows' Night light / f.lux / GPU colour
+  settings also use the ramp - use one. "Cool" can't raise blue above full, so it lowers red and green a little instead: the
+  picture gets a touch dimmer. Duplicated (clone) screens share one ramp. It isn't calibration - use a colorimeter and an ICC
+  profile for accurate colour (Hallow Display keeps that curve underneath).
+- **OSD (1.2)** sits on the main monitor next to the tray (where the taskbar is) and uses the system DPI like the main window;
+  "full screen in front" is Windows' own notification state (busy / Direct3D full screen / presentation mode), so a borderless
+  game Windows doesn't report as full screen may still see it.
 
 - **DDC/CI isn't everywhere.** Many monitors ship with DDC/CI off (turn it on in the OSD); TVs rarely support it; USB /
   DisplayLink docks, many KVM switches, some HDMI-to-DP adapters, HDMI splitters and some Thunderbolt docks don't pass it;
@@ -224,7 +262,7 @@ mode to Windows' settings.
 - **Layouts**: per-monitor-DPI apps may resize themselves after moving to a monitor with a different scale; UWP / packaged
   apps sometimes ignore placement; windows with no title, owned dialogs and tool windows aren't tracked; a maximize may take
   focus (Windows has no "maximize without activating"), which is why it never happens during a game.
-- **Only this screen** overlays can be covered by other "always on top" windows; the overlay doesn't turn the panel off (an
+- **Only this screen** follows the pointer (1.2): with the keyboard only, the pointer's screen is the one used. Overlays can be covered by other "always on top" windows; the overlay doesn't turn the panel off (an
   OLED still shows black, not off) unless DDC standby is chosen.
 - The main window is WPF at the system DPI (sharp, but not re-scaled when dragged to a monitor with another scale).
 
@@ -244,6 +282,9 @@ duplicate the DisplayPort monitor onto a second physical screen), fake windows a
 mode, HDR state, gamma ramp, brightness, input, volume, power state or window. Tests delete every file they write.
 `tests\NewTests.cs` (1.1) checks fades against the throttle, presets, the sun maths against published tables, the brightness
 schedule, VCP parsing (including the capabilities strings real ZOWIE XL2540K / XL2731 monitors send), per-app rules and clone mode.
+`tests\Tests12.cs` (1.2) checks the colour-temperature maths and ramps (with night mode on top, restore.json first, crash restore,
+game profiles), the OSD (content, placement, never over a full-screen game) and the new hotkeys / pipe / menu / status - on fake
+monitors only.
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded);
 `tools\make-icon.ps1` draws `src\hallow.ico`.
 

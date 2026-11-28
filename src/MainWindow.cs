@@ -18,7 +18,7 @@ namespace HallowDisplay
         readonly Controller c;
         public string Page = "monitors";
         static readonly string[] Pages = { "monitors", "brightness", "games", "layouts", "night", "settings" };
-        static readonly string[] PageNames = { "Monitors", "Brightness", "Game profiles", "Layouts", "Night mode", "Settings" };
+        static readonly string[] PageNames = { "Monitors", "Brightness", "Game profiles", "Layouts", "Night & colour", "Settings" };
         public static string[] PageIds { get { return Pages.ToArray(); } }
         readonly Dictionary<string, Slider> bright = new Dictionary<string, Slider>();
         readonly Dictionary<string, TextBlock> brightVal = new Dictionary<string, TextBlock>();
@@ -567,7 +567,7 @@ namespace HallowDisplay
         // ================================================================ night mode + only this screen
         void NightPage(StackPanel sp)
         {
-            H1("Night mode", "A warm tint on your monitors through their colour ramps - by hand or on a schedule. Your colour calibration stays underneath.", sp);
+            H1("Night mode and colour", "A warm tint on your monitors through their colour ramps - by hand or on a schedule - and each monitor's colour temperature all day. Your colour calibration stays underneath.", sp);
             var s = c.S; var n = new StackPanel();
             n.Children.Add(Ui.Label("NIGHT MODE"));
             n.Children.Add(Ui.Switch("Night mode on now", c.NightWanted, v => { c.SetNight(v); Refresh(); }));
@@ -603,6 +603,7 @@ namespace HallowDisplay
             }
             n.Children.Add(Note("Windows limits how far a colour ramp may stray from normal (it depends on the PC). If the full tint is refused, a weaker one is used and shown above. HDR monitors and some graphics drivers ignore colour ramps, and Windows' own Night light or another tint app can fight with this one - use one of them. Ramps are put back when night mode ends, when Hallow Display quits, and after a crash on the next start.", "circle-info", false));
             sp.Children.Add(Ui.Card(n));
+            sp.Children.Add(ColourCard());
 
             var o2 = new StackPanel();
             o2.Children.Add(Ui.Label("ONLY THIS SCREEN"));
@@ -615,6 +616,45 @@ namespace HallowDisplay
             else foreach (var m in c.Mons) { var mm = m; var b = Ui.Btn("Only this screen", "Keep " + m.Short + " on, black out the others", () => { var e = c.OnlyThis(mm); if (e != null) MessageBox.Show(this, e, "Hallow Display"); Refresh(); }); b.Content = "Only " + m.Short; b.Margin = new Thickness(0, 0, 8, 8); br.Children.Add(b); }
             o2.Children.Add(br);
             sp.Children.Add(Ui.Card(o2));
+        }
+
+        // 1.2: colour temperature per monitor - warm / neutral / cool or your own kelvin, under the night tint
+        FrameworkElement ColourCard()
+        {
+            var s = c.S; var n = new StackPanel();
+            n.Children.Add(Ui.Label("COLOUR TEMPERATURE"));
+            n.Children.Add(Ui.Small("All day, per monitor - match a warm TV to a cool monitor, or calm a blue panel down. It's the same colour ramp as night mode (night mode's tint goes on top), so your calibration stays underneath. A game profile can set its own while the game runs."));
+            foreach (var m in c.Mons)
+            {
+                var mm = m; var own = c.OwnTemp(m); var prof = c.ProfileTemp(m);
+                var g = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
+                Put(g, new TextBlock { Text = m.Short, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0) }, 0);
+                var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var val = new TextBlock { Text = own + " K", FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                var sl = new Slider { Style = Ui.St("HFader"), Minimum = ColourTemp.Min, Maximum = ColourTemp.Max, Value = own, Foreground = Pal.B(own < ColourTemp.Neutral ? "#FFB060" : "#58A6FF"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), SmallChange = 50, LargeChange = 500 };
+                System.Windows.Automation.AutomationProperties.SetName(sl, m.Short + " colour temperature");
+                var apply = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                apply.Tick += (o, e) => { apply.Stop(); c.SetTemp(mm, (int)sl.Value); };
+                bool quiet = false;
+                foreach (var k in new[] { ColourTemp.Warm, ColourTemp.Neutral, ColourTemp.Cool })
+                {
+                    var kk = k; var tb = new ToggleButton { Content = ColourTemp.Name(k), Style = Ui.St("Chip"), IsChecked = own == k, Margin = new Thickness(0, 0, 6, 0), ToolTip = ColourTemp.Text(k) };
+                    tb.Click += (o, e) => { quiet = true; sl.Value = kk; quiet = false; apply.Stop(); c.SetTemp(mm, kk); Refresh(); };
+                    chips.Children.Add(tb);
+                }
+                sl.ValueChanged += (o, e) => { var k = ColourTemp.Clamp((int)sl.Value); val.Text = k + " K"; sl.Foreground = Pal.B(k < ColourTemp.Neutral ? "#FFB060" : "#58A6FF"); if (!quiet) { apply.Stop(); apply.Start(); } };
+                Put(g, chips, 1); Put(g, sl, 2); Put(g, val, 3);
+                n.Children.Add(g);
+                double got; string note = null;
+                if (m.HdrOn) note = "HDR is on - Windows ignores colour ramps in HDR";
+                else if (prof > 0) note = "The running game's profile sets " + ColourTemp.Text(prof) + " until it closes";
+                else if (own != ColourTemp.Neutral && c.NightStrength.TryGetValue(m.Id, out got)) note = got <= 0 ? "Windows refused a colour ramp here" : got >= 0.999 ? null : "Windows allowed " + (int)Math.Round(got * 100) + "% of it";
+                if (note != null) { var t = Ui.Small(note); t.Margin = new Thickness(170, 2, 0, 0); t.Foreground = Pal.B("#FFB060"); n.Children.Add(t); }
+            }
+            n.Children.Add(Note("Warm is 5000 K, neutral 6500 K (no change), cool 7500 K; the slider goes from 3000 to 9300 K. Cooler than neutral lowers red and green a little instead of raising blue (a ramp can't go above full). Same limits as night mode: HDR and some drivers ignore ramps, and Windows may only allow part of a strong change.", "circle-info", false));
+            return Ui.Card(n);
         }
 
         // ================================================================ settings
@@ -630,6 +670,7 @@ namespace HallowDisplay
             st.SelectionChanged += (o, e) => { s.Step = steps[st.SelectedIndex]; s.Save(); };
             sr.Children.Add(st); b.Children.Add(sr);
             b.Children.Add(Ui.Switch("Scroll over the tray icon to dim or brighten every monitor (half a step per notch)", s.WheelOnIcon, v => { s.WheelOnIcon = v; s.Save(); }));
+            b.Children.Add(Ui.Switch("Show a small brightness indicator near the tray when a hotkey, the wheel or a preset changes it (never over a full-screen game)", s.Osd, v => { s.Osd = v; s.Save(); c.WriteStatus(false); }));
             b.Children.Add(Ui.Small("Brightness changes are sent at most once every 150 ms per monitor - DDC/CI is slow, and many monitors drop commands that come faster."));
             sp.Children.Add(Ui.Card(b));
 
@@ -651,6 +692,14 @@ namespace HallowDisplay
                 r++;
             }
             hk.Children.Add(grid);
+            var sug = Ui.Btn("Suggest free keys", "Fills the empty boxes for brighter / dimmer, only this screen, all screens back and put windows back with Ctrl+Alt+Shift keys no Hallow app uses", () =>
+            {
+                var add = Hotkeys.Suggest(c.Keys, k => { var h = Hotkey.Parse(k); return Hotkeys.TypesSomething(h) || c.TakenKeys.Any(t => t.StartsWith(k + " ", StringComparison.OrdinalIgnoreCase)); });
+                foreach (var kv in add) s.Keys[kv.Key] = kv.Value;
+                s.Save(); c.ApplyHotkeys(); FillKeys();
+                MessageBox.Show(this, add.Count == 0 ? "Nothing to suggest - those actions already have keys (or the suggested keys are taken)." : "Set: " + string.Join(", ", add.Select(kv => Hotkeys.Label(kv.Key) + " = " + kv.Value)) + ".", "Hallow Display");
+            });
+            sug.HorizontalAlignment = HorizontalAlignment.Left; sug.Margin = new Thickness(0, 8, 0, 0); hk.Children.Add(sug);
             sp.Children.Add(Ui.Card(hk));
             FillKeys();
 

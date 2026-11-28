@@ -97,6 +97,12 @@ namespace HallowDisplay
             bon.Click += (o, e) => bsl.IsEnabled = bon.IsChecked == true;
             var bp = new StackPanel { Orientation = Orientation.Horizontal }; bp.Children.Add(bsl); bp.Children.Add(bval);
             put(bon, 1, 2); Grid.SetColumnSpan(bon, 1); put(bp, 1, 3);
+            // 1.2: colour temperature while the game runs (gamma ramp - nothing in HDR)
+            var temps = new List<int> { 0, ColourTemp.Warm, ColourTemp.Neutral, ColourTemp.Cool, 4000, 5500, 8500 };
+            if (s.Kelvin > 0 && !temps.Contains(s.Kelvin)) temps.Add(s.Kelvin);
+            var tc = new ComboBox { Style = Ui.St("Combo"), ItemsSource = temps.Select(k => k == 0 ? Keep : ColourTemp.Text(k)).ToList(), SelectedIndex = Math.Max(0, temps.IndexOf(s.Kelvin)), Margin = new Thickness(0, 3, 14, 3),
+                ToolTip = "The monitor's colour temperature while the game runs (its own setting and night mode come back after). No effect while HDR is on." };
+            put(new TextBlock { Text = "Colour", VerticalAlignment = VerticalAlignment.Center }, 2, 0); put(tc, 2, 1);
             sp.Children.Add(g);
             if (!m.CanBrightness) sp.Children.Add(Ui.Small("No brightness control: " + (m.NoBrightnessReason ?? "this monitor doesn't offer it.")));
 
@@ -108,6 +114,7 @@ namespace HallowDisplay
                 var h = hz.SelectedItem as string; if (h != null && h != Keep) r.Hz = int.Parse(h.Replace(" Hz", ""));
                 if (hdr.SelectedIndex == 1) r.Hdr = true; else if (hdr.SelectedIndex == 2) r.Hdr = false;
                 r.Brightness = bon.IsChecked == true ? (int)Math.Round(bsl.Value) : -1;
+                r.Kelvin = tc.SelectedIndex > 0 ? temps[tc.SelectedIndex] : 0;
                 return r;
             });
             return Ui.Card(sp);

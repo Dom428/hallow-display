@@ -41,6 +41,12 @@ namespace HallowDisplay
                 var ic = new InputConfirm("ZOWIE XL LCD (left)", "DisplayPort 1", "HDMI 2");
                 Snap.Save(ic, Path.Combine(dir, "input-confirm-" + look + ".png"), ic.Width, 0); ic.Close();
 
+                // 1.2: the brightness OSD - every monitor at one level, and monitors at different levels
+                var o1 = new BrightnessOsd(); o1.Set("Brightness", OsdModel.Lines(c.Physical.Take(2), m => 60));
+                Snap.Save(o1, Path.Combine(dir, "osd-" + look + ".png"), BrightnessOsd.W, 0); o1.Close();
+                var o2 = new BrightnessOsd(); o2.Set("Night", OsdModel.Lines(c.Physical, m => m.Internal ? 25 : m.CloneOf != null ? 30 : 20));
+                Snap.Save(o2, Path.Combine(dir, "osd-monitors-" + look + ".png"), BrightnessOsd.W, 0); o2.Close();
+
                 var n = new Notice(); n.SetMessage("gamepad", "ELDEN RING display profile: DELL S2721DGF 1920 x 1080 @ 144 Hz; DELL S2721DGF HDR on; Built-in display brightness 40%");
                 Snap.Save(n, Path.Combine(dir, "notice-" + look + ".png"), 440, 0); n.Close();
             }
@@ -56,7 +62,7 @@ namespace HallowDisplay
             c.Now = () => t;
             var dell = "DEL-41A8-93be"; var lap = "BOE-0A1F-7c21"; var tv = "GSM-7726-0d4f";
             c.S.Profiles["eldenring"] = new GameProfile { Key = "eldenring", Name = "ELDEN RING", On = true, Monitors = new List<MonitorSetting> {
-                new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1920, Height = 1080, Hz = 144, Hdr = true, Brightness = 80 },
+                new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1920, Height = 1080, Hz = 144, Hdr = true, Brightness = 80, Kelvin = 5500 },
                 new MonitorSetting { MonitorId = lap, MonitorName = "Built-in display", Brightness = 40 } } };
             c.S.Profiles["cs2"] = new GameProfile { Key = "cs2", Name = "Counter-Strike 2", On = true, Monitors = new List<MonitorSetting> {
                 new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1280, Height = 720, Hz = 165, Hdr = false },
@@ -78,6 +84,7 @@ namespace HallowDisplay
             c.LastLayoutResult = "3 windows put back, 1 already in place, 1 left alone (1 run as administrator).";
 
             c.S.NightScheduled = true; c.S.NightKelvin = 3400;
+            c.S.ColourTemp[tv] = ColourTemp.Warm; c.S.ColourTemp[lap] = 7000;   // 1.2: colour temperature per monitor
             c.NightStrength[lap] = 1.0; c.NightStrength[dell] = 0.7; c.NightStrength[tv] = 0;
             c.S.Keys["up"] = "Ctrl+Alt+Shift+Up"; c.S.Keys["down"] = "Ctrl+Alt+Shift+Down";
             // 1.1: presets, follow the sun (Amsterdam, CET - fixed so every PC draws the same), per-app rules

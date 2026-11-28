@@ -33,8 +33,9 @@ namespace HallowDisplay
         [DataMember] public int Hz;                 // 0 = keep the refresh rate
         [DataMember] public bool? Hdr;              // null = keep
         [DataMember] public int Brightness = -1;    // -1 = keep
+        [DataMember] public int Kelvin;             // 1.2: colour temperature while the game runs, 0 = keep
         [OnDeserializing] void D(StreamingContext c) { Brightness = -1; }
-        public bool ChangesSomething { get { return Width > 0 || Hz > 0 || Hdr.HasValue || Brightness >= 0; } }
+        public bool ChangesSomething { get { return Width > 0 || Hz > 0 || Hdr.HasValue || Brightness >= 0 || Kelvin > 0; } }
     }
 
     [DataContract]
@@ -82,6 +83,9 @@ namespace HallowDisplay
         [DataMember] public string NightFrom = "21:00", NightTo = "07:00";
         [DataMember] public int NightKelvin = 3400;
         [DataMember] public List<string> NightSkip;              // monitor ids night mode leaves alone
+        // ---- 1.2: colour temperature per monitor (gamma ramp, under the night tint) and the brightness OSD
+        [DataMember] public Dictionary<string, int> ColourTemp;  // monitor id -> kelvin (missing / 6500 = neutral)
+        [DataMember] public bool Osd = true;                     // a small brightness indicator near the tray (never over a full-screen game)
         // ---- only this screen
         [DataMember] public bool OnlyUsesDdc;                    // off = black overlays (default, reliable); on = DDC standby where the monitor says it can
         // ---- family
@@ -93,7 +97,7 @@ namespace HallowDisplay
         [DataMember] public bool TrayHintShown;
 
         [OnDeserializing] void Defaults(StreamingContext c) { Step = 10; WheelOnIcon = true; ProfilesOn = true; AutoLayouts = true; NightFrom = "21:00"; NightTo = "07:00"; NightKelvin = 3400; UseHallowIcon = true; UseHallowAccent = true; Look = HallowDisplay.Look.Follow;
-            FadeMs = 400; SunPlace = ""; DayLevel = 80; NightLevel = 30; SunTransition = 60; AppRulesOn = true; }
+            FadeMs = 400; SunPlace = ""; DayLevel = 80; NightLevel = 30; SunTransition = 60; AppRulesOn = true; Osd = true; }
 
         public void Fix()
         {
@@ -101,6 +105,8 @@ namespace HallowDisplay
             if (Profiles == null) Profiles = new Dictionary<string, GameProfile>();
             if (ExtraGames == null) ExtraGames = new List<string>();
             if (NightSkip == null) NightSkip = new List<string>();
+            if (ColourTemp == null) ColourTemp = new Dictionary<string, int>();
+            foreach (var k in ColourTemp.Keys.ToList()) { var v = HallowDisplay.ColourTemp.Clamp(ColourTemp[k]); if (v == HallowDisplay.ColourTemp.Neutral) ColourTemp.Remove(k); else ColourTemp[k] = v; }
             if (MonitorNames == null) MonitorNames = new Dictionary<string, string>();
             if (Step < 1 || Step > 25) Step = 10;
             FadeMs = FadeMath.Clamp(FadeMs);
@@ -114,7 +120,7 @@ namespace HallowDisplay
             if (NightKelvin < NightMath.Warmest || NightKelvin > NightMath.Neutral) NightKelvin = 3400;
             if (NightMath.Minutes(NightFrom) < 0) NightFrom = "21:00";
             if (NightMath.Minutes(NightTo) < 0) NightTo = "07:00";
-            foreach (var k in Profiles.Keys.ToList()) { var p = Profiles[k]; if (p == null) { Profiles.Remove(k); continue; } p.Key = k; if (p.Monitors == null) p.Monitors = new List<MonitorSetting>(); if (string.IsNullOrEmpty(p.Name)) p.Name = GameWatcher.PrettyName(k); }
+            foreach (var k in Profiles.Keys.ToList()) { var p = Profiles[k]; if (p == null) { Profiles.Remove(k); continue; } p.Key = k; if (p.Monitors == null) p.Monitors = new List<MonitorSetting>(); if (string.IsNullOrEmpty(p.Name)) p.Name = GameWatcher.PrettyName(k); foreach (var ms in p.Monitors) if (ms != null && ms.Kelvin != 0) ms.Kelvin = HallowDisplay.ColourTemp.Clamp(ms.Kelvin); }
             Look = HallowDisplay.Look.Normalize(Look);
         }
         public string Key(string action) { string v; if (Keys != null && Keys.TryGetValue(action, out v) && v != null) return v; return null; }

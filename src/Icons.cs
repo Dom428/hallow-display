@@ -17,7 +17,7 @@ namespace HallowDisplay
 
         // exact label -> icon
         static readonly Dictionary<string, string> Labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-            { "Monitors", "display" }, { "Game profiles", "gamepad" }, { "Layouts", "window-restore" }, { "Night mode", "moon" }, { "Settings", "gear" },
+            { "Monitors", "display" }, { "Game profiles", "gamepad" }, { "Layouts", "window-restore" }, { "Night mode", "moon" }, { "Night & colour", "moon" }, { "Brightness", "sun" }, { "Settings", "gear" },
             { "Open", "sliders" }, { "Open Hallow Display", "sliders" }, { "Save layout now", "floppy-disk" }, { "Save layout", "floppy-disk" }, { "Restore now", "window-restore" }, { "Put windows back", "window-restore" },
             { "Save as named layout...", "plus" }, { "Restore", "window-restore" }, { "Forget", "trash-can" }, { "Delete", "trash-can" }, { "Edit", "pen" }, { "Edit...", "pen" },
             { "Add the running game", "plus" }, { "Add a game...", "plus" }, { "Apply...", "check" }, { "Test for 15 seconds", "stopwatch" }, { "Check again", "arrows-rotate" },

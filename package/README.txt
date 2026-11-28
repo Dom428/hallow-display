@@ -1,9 +1,18 @@
-HALLOW DISPLAY - monitors done right on Windows 11
+HALLOW DISPLAY 1.2 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.2
+- A small brightness indicator near the tray when a hotkey, scrolling over the icon or a preset changes brightness.
+  Never over a full-screen game, never takes focus. Settings > Brightness turns it off.
+- Colour temperature per monitor (Night & colour page, or the tray menu): warm, neutral, cool or your own (3000-9300 K).
+  Night mode still works on top of it, your calibration stays underneath, and it's all put back when Hallow Display quits.
+- Game profiles can set a colour temperature too (while the game runs).
+- Hotkeys: "Only this screen" now follows the pointer; new "All screens back", "Save this window layout" and
+  "Colour: warm / neutral / cool". "Suggest free keys" (Settings > Hotkeys) fills empty boxes with keys no Hallow app uses.
 
 BRIGHTNESS
 - Click the tray icon: a slider for every monitor (named from the monitor itself; "(left)", "(middle)", "(right)" when they

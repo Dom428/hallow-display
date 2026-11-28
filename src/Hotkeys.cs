@@ -91,13 +91,14 @@ namespace HallowDisplay
 
     public static class Hotkeys
     {
-        public static readonly string[] Actions = { "up", "down", "night", "only", "layout", "preset-day", "preset-night", "preset-movie", "preset-next", "auto" };
+        public static readonly string[] Actions = { "up", "down", "night", "only", "screens-back", "layout", "layout-save", "temp-next", "preset-day", "preset-night", "preset-movie", "preset-next", "auto" };
         public static string Label(string action)
         {
             switch (action)
             {
                 case "up": return "Brighter (every monitor)"; case "down": return "Dimmer (every monitor)"; case "night": return "Night mode on / off";
-                case "only": return "Only this screen on / off"; case "layout": return "Put windows back (this setup's layout)";
+                case "only": return "Only this screen (the one with the pointer)"; case "layout": return "Put windows back (this setup's layout)";
+                case "screens-back": return "All screens back"; case "layout-save": return "Save this window layout"; case "temp-next": return "Colour: warm / neutral / cool";
                 case "preset-day": return "Brightness preset: Day"; case "preset-night": return "Brightness preset: Night"; case "preset-movie": return "Brightness preset: Movie";
                 case "preset-next": return "Next brightness preset"; case "auto": return "Follow the sun on / off";
             }
@@ -115,6 +116,22 @@ namespace HallowDisplay
             string app; if (Family.TryGetValue(key ?? "", out app)) return key + " is " + app + "'s";
             var h = Hotkey.Parse(key); if (h.Mods == (Hotkey.Ctrl | Hotkey.Alt) && h.Vk >= '0' && h.Vk <= '9') return key + " is Hallow Mixer's (presets)";
             return null;
+        }
+        // 1.2: "Suggest free keys" (a button - never automatic): Ctrl+Alt+Shift combinations no Hallow app uses, for the actions that have
+        // no key yet; skipped when the key is already used here, belongs to the family, types a character (AltGr) or is refused
+        public static readonly Dictionary<string, string> Suggested = new Dictionary<string, string> {
+            { "up", "Ctrl+Alt+Shift+Up" }, { "down", "Ctrl+Alt+Shift+Down" }, { "only", "Ctrl+Alt+Shift+O" }, { "screens-back", "Ctrl+Alt+Shift+A" }, { "layout", "Ctrl+Alt+Shift+L" } };
+        public static Dictionary<string, string> Suggest(Dictionary<string, string> current, Func<string, bool> refused)
+        {
+            var used = new HashSet<string>(current.Values.Where(v => !string.IsNullOrEmpty(v)), StringComparer.OrdinalIgnoreCase);
+            var add = new Dictionary<string, string>();
+            foreach (var kv in Suggested)
+            {
+                string have; if (current.TryGetValue(kv.Key, out have) && !string.IsNullOrEmpty(have)) continue;
+                if (used.Contains(kv.Value) || FamilyClash(kv.Value) != null || (refused != null && refused(kv.Value))) continue;
+                add[kv.Key] = kv.Value; used.Add(kv.Value);
+            }
+            return add;
         }
         public static string Effective(DisplaySettings s, string action) { var own = s.Key(action); if (own != null) return own; string d; return Defaults().TryGetValue(action, out d) ? d : ""; }
         public static Dictionary<string, string> All(DisplaySettings s) { return Actions.ToDictionary(a => a, a => Effective(s, a)); }
