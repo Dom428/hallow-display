@@ -1,0 +1,5 @@
+# build output
+HallowDisplay.exe
+tests/DisplayTests.exe
+snaps/
+package/HallowDisplay.exe

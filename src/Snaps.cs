@@ -1,0 +1,82 @@
+// Hallow Display - "--snap <folder>": every window drawn to PNGs in dark and light, from made-up data only: three fake monitors
+// (a laptop panel on WMI, a DisplayPort monitor with DDC/CI and HDR, an HDMI TV without DDC/CI), fake windows and fake games.
+// Nothing is saved, no hotkey, tray, pipe or hardware is touched.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+
+namespace HallowDisplay
+{
+    public static class Snaps
+    {
+        public static void All(Application app, string dir)
+        {
+            Directory.CreateDirectory(dir);
+            foreach (var light in new[] { false, true })
+            {
+                Look.IsLight = light; Accent.Hex = Accent.Own; Program.LoadTheme(app);
+                var look = light ? "light" : "dark";
+                var c = Seeded();
+
+                var fl = new Flyout(c);
+                Snap.Save(fl, Path.Combine(dir, "flyout-" + look + ".png"), Flyout.W, 0); fl.Close();
+
+                var mw = new MainWindow(c);
+                foreach (var page in new[] { "monitors", "games", "layouts", "night", "settings" })
+                {
+                    mw.Go(page);
+                    Snap.Save(mw, Path.Combine(dir, "main-" + page + "-" + look + ".png"), 940, 0);
+                }
+                mw.CloseForReal();
+
+                var ed = new ProfileEditor(c, c.S.Profiles["eldenring"], false);
+                Snap.Save(ed, Path.Combine(dir, "profile-editor-" + look + ".png"), 720, 0); ed.Close();
+
+                var dlg = new ConfirmDialog("DELL S2721DGF: 2560 x 1440 @ 165 Hz  ->  1920 x 1080 @ 144 Hz", 12);
+                Snap.Save(dlg, Path.Combine(dir, "confirm-15s-" + look + ".png"), dlg.Width, 0); dlg.Close();
+
+                var n = new Notice(); n.SetMessage("gamepad", "ELDEN RING display profile: DELL S2721DGF 1920 x 1080 @ 144 Hz; DELL S2721DGF HDR on; Built-in display brightness 40%");
+                Snap.Save(n, Path.Combine(dir, "notice-" + look + ".png"), 440, 0); n.Close();
+            }
+            Console.WriteLine("Snapshots in " + dir);
+        }
+
+        // a controller on fake hardware with made-up profiles, layouts and a game running (memory only - never saved)
+        public static Controller Seeded()
+        {
+            var c = new Controller(true);
+            c.PrepareSnap();
+            var t = new DateTime(2026, 11, 27, 22, 15, 0);
+            c.Now = () => t;
+            var dell = "DEL-41A8-93be"; var lap = "BOE-0A1F-7c21"; var tv = "GSM-7726-0d4f";
+            c.S.Profiles["eldenring"] = new GameProfile { Key = "eldenring", Name = "ELDEN RING", On = true, Monitors = new List<MonitorSetting> {
+                new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1920, Height = 1080, Hz = 144, Hdr = true, Brightness = 80 },
+                new MonitorSetting { MonitorId = lap, MonitorName = "Built-in display", Brightness = 40 } } };
+            c.S.Profiles["cs2"] = new GameProfile { Key = "cs2", Name = "Counter-Strike 2", On = true, Monitors = new List<MonitorSetting> {
+                new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1280, Height = 720, Hz = 165, Hdr = false },
+                new MonitorSetting { MonitorId = "BNQ-7F81-08c5", MonitorName = "ZOWIE XL LCD", Hz = 240, Brightness = 100 } } };
+            c.S.Profiles["forzahorizon5"] = new GameProfile { Key = "forzahorizon5", Name = "Forza Horizon 5", On = false, Monitors = new List<MonitorSetting> {
+                new MonitorSetting { MonitorId = tv, MonitorName = "LG TV SSCR2", Hdr = true } } };
+            c.Games.Current = "eldenring"; c.Games.CurrentName = "ELDEN RING";
+            c.Journal.Current.Game = "eldenring"; c.Journal.Current.GameName = "ELDEN RING";
+            c.Journal.Current.Profile = new List<SavedState> { new SavedState { MonitorId = dell, Name = "DELL S2721DGF", Width = 2560, Height = 1440, Hz = 165, Hdr = false } };
+            c.LastProfileResult = "ELDEN RING display profile: DELL S2721DGF 1920 x 1080 @ 144 Hz; DELL S2721DGF HDR on; Built-in display brightness 40%";
+
+            var here = Layouts.Capture(c.Wins.List(), c.Mons, null, t.AddMinutes(-2));
+            c.Layouts.Data.Auto.Add(here);
+            var lapOnly = c.Mons.Where(m => m.Internal).ToList();
+            c.Layouts.Data.Auto.Add(new SavedLayout { Setup = Layouts.Key(lapOnly), SetupLabel = Layouts.Label(lapOnly), Saved = t.AddHours(-3).ToString("s"),
+                Windows = Enumerable.Range(0, 5).Select(i => new WinPlace { MonitorId = lap, X = 40 * i, Y = 30 * i, W = 1400, H = 900, Process = "app" + i, Class = "X" }).ToList() });
+            var work = Layouts.Capture(c.Wins.List(), c.Mons, "Work", t.AddDays(-1)); c.Layouts.Data.Named.Add(work);
+            var stream = Layouts.Capture(c.Wins.List(), c.Mons, "Streaming", t.AddDays(-2)); stream.Windows.RemoveAt(0); c.Layouts.Data.Named.Add(stream);
+            c.LastLayoutResult = "3 windows put back, 1 already in place, 1 left alone (1 run as administrator).";
+
+            c.S.NightScheduled = true; c.S.NightKelvin = 3400;
+            c.NightStrength[lap] = 1.0; c.NightStrength[dell] = 0.7; c.NightStrength[tv] = 0;
+            c.S.Keys["up"] = "Ctrl+Alt+Shift+Up"; c.S.Keys["down"] = "Ctrl+Alt+Shift+Down";
+            return c;
+        }
+    }
+}

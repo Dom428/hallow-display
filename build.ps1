@@ -1,0 +1,25 @@
+# Builds HallowDisplay.exe with the C# compiler that ships with Windows (.NET Framework 4.8) - nothing to install.
+#   .\build.ps1          the app
+#   .\build.ps1 -Tests   also tests\DisplayTests.exe (profile apply / restore order and the crash-restore file, mode checks, DDC
+#                        throttling, layout keys and restore rules, night-mode ramps, pipe / status contents - all on FAKE monitors
+#                        and windows; the tests never touch a real display setting, gamma ramp, DDC/CI write or window)
+param([switch]$Tests)
+$ErrorActionPreference = 'Stop'
+$fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+$wpf = "$fw\WPF"
+$src = Join-Path $PSScriptRoot 'src'
+$out = Join-Path $PSScriptRoot 'HallowDisplay.exe'
+$refs = "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$fw\System.Xaml.dll",
+    "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll", "$fw\System.Runtime.Serialization.dll", "$fw\System.Core.dll", "$fw\System.IO.Compression.dll", "$fw\System.IO.Compression.FileSystem.dll",
+    "$fw\System.Web.Extensions.dll", "$fw\System.Management.dll"
+$common = @('/nologo', '/optimize+', "/win32icon:$src\hallow.ico", "/resource:$src\Theme.xaml,HallowDisplay.Theme.xaml", "/resource:$src\hallow.ico,HallowDisplay.hallow.ico") + ($refs | ForEach-Object { "/reference:$_" })
+$files = Get-ChildItem $src -Filter *.cs | ForEach-Object FullName
+& "$fw\csc.exe" @($common + @('/target:winexe', "/out:$out", '/main:HallowDisplay.Program') + $files)
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+"Built $out ($([math]::Round((Get-Item $out).Length / 1KB)) KB)"
+if ($Tests) {
+    $t = Join-Path $PSScriptRoot 'tests\DisplayTests.exe'
+    & "$fw\csc.exe" @($common + @('/target:exe', "/out:$t", '/main:HallowDisplay.Tests.Run') + $files + (Get-ChildItem (Join-Path $PSScriptRoot 'tests') -Filter *.cs | ForEach-Object FullName))
+    if ($LASTEXITCODE -ne 0) { throw "Test build failed" }
+    "Built $t"
+}

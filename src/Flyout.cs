@@ -1,0 +1,155 @@
+// Hallow Display - the tray flyout: one brightness slider per monitor (named from its EDID, "(left)" etc. when names repeat),
+// an "All monitors" slider, and quick buttons. Monitors without DDC/CI are greyed with the reason. Sliders only ask for a value -
+// the throttle in Ddc.cs decides when it goes over the cable (never more than one write per 150 ms per monitor).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace HallowDisplay
+{
+    public class Flyout : Window
+    {
+        readonly Controller c;
+        readonly Dictionary<string, Slider> sliders = new Dictionary<string, Slider>();
+        readonly Dictionary<string, TextBlock> values = new Dictionary<string, TextBlock>();
+        Slider all; TextBlock allValue; bool updating, closing;
+        public const double W = 384;
+
+        public Flyout(Controller controller)
+        {
+            c = controller;
+            Title = "Hallow Display"; Width = W; SizeToContent = SizeToContent.Height; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true;
+            Topmost = true; ShowInTaskbar = false; Background = Brushes.Transparent; FontFamily = new FontFamily("Segoe UI"); FontSize = 12.5; Foreground = Ui.Res("Text");
+            Content = Build();
+            Deactivated += (s, e) => CloseQuietly();
+            PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) CloseQuietly(); };
+        }
+        public void CloseQuietly() { if (closing || Snap.On) return; closing = true; try { Close(); } catch { } }
+        public void Rebuild() { Content = Build(); }
+
+        public void ShowNearTray()
+        {
+            Show(); UpdateLayout();
+            var wa = SystemParameters.WorkArea;
+            Left = wa.Right - ActualWidth - 12; Top = wa.Bottom - ActualHeight - 12;
+            Activate();
+        }
+
+        FrameworkElement Build()
+        {
+            sliders.Clear(); values.Clear();
+            var sp = new StackPanel();
+            // header
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var open = Ui.IconBtn("Open", "Open Hallow Display (modes, game profiles, layouts, night mode)", () => { CloseQuietly(); c.OpenMain(null); });
+            DockPanel.SetDock(open, Dock.Right); head.Children.Add(open);
+            var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
+            title.Children.Add(new TextBlock { Text = " Display", FontSize = 15, FontWeight = FontWeights.SemiBold });
+            head.Children.Add(title);
+            sp.Children.Add(head);
+            if (c.Engine.ActiveGame != null)
+                sp.Children.Add(Chip("gamepad", c.Engine.ActiveName + " profile is on - everything goes back when it closes"));
+            if (c.Engine.TrialRunning)
+                sp.Children.Add(Chip("stopwatch", "Waiting for Keep or Go back"));
+
+            foreach (var m in c.Mons) sp.Children.Add(Row(m));
+            var can = c.Mons.Where(m => m.CanBrightness).ToList();
+            if (can.Count >= 2)
+            {
+                sp.Children.Add(new Border { Height = 1, Background = Ui.Res("Line"), Margin = new Thickness(0, 4, 0, 10) });
+                var top = new DockPanel();
+                allValue = new TextBlock { FontWeight = FontWeights.SemiBold, Width = 40, TextAlignment = TextAlignment.Right };
+                DockPanel.SetDock(allValue, Dock.Right); top.Children.Add(allValue);
+                top.Children.Add(Icons.WithText("sun", "All monitors", 13, Ui.Res("Muted")));
+                sp.Children.Add(top);
+                all = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = 100, Foreground = Accent.FillBrush, Margin = new Thickness(0, 6, 0, 10), ToolTip = "Every monitor to the same level" };
+                System.Windows.Automation.AutomationProperties.SetName(all, "All monitors brightness");
+                all.ValueChanged += (s, e) => { if (updating) return; var v = (int)Math.Round(all.Value); c.SetAll(v); Refresh(); };
+                Wheel(all);
+                sp.Children.Add(all);
+            }
+            // footer
+            var foot = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            var night = new ToggleButton { Content = "Night mode", Style = Ui.St("Chip"), IsChecked = c.NightWanted, Margin = new Thickness(0, 0, 6, 6), ToolTip = "A warm tint on your monitors (Night mode page: warmth and schedule)" };
+            night.Click += (s, e) => { c.ToggleNight(); night.IsChecked = c.NightWanted; };
+            foot.Children.Add(night);
+            var save = Ui.Btn("Save layout", "Remember where every window is for this monitor setup", () => { c.SaveLayout(null); Note(c.LastLayoutResult); });
+            save.Margin = new Thickness(0, 0, 6, 6); foot.Children.Add(save);
+            var rest = Ui.Btn("Put windows back", "Move windows back to where they were saved for this setup", () => { c.RestoreAuto(false); Note(c.LastLayoutResult); });
+            rest.Margin = new Thickness(0, 0, 6, 6); rest.IsEnabled = c.Layouts.Auto(c.SetupKey) != null; foot.Children.Add(rest);
+            sp.Children.Add(foot);
+            note = Ui.Small(""); note.Visibility = Visibility.Collapsed; sp.Children.Add(note);
+            Refresh();
+            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 14, 16, 12), Child = sp };
+        }
+        TextBlock note;
+        void Note(string t) { note.Text = t ?? ""; note.Visibility = string.IsNullOrEmpty(t) ? Visibility.Collapsed : Visibility.Visible; }
+
+        FrameworkElement Chip(string icon, string text)
+        {
+            var b = new Border { Background = Pal.Tint(40, Accent.Hex), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 10) };
+            var w = Icons.WithText(icon, text, 12, Accent.Brush); var tb = (TextBlock)((StackPanel)w).Children[1]; tb.TextWrapping = TextWrapping.Wrap; tb.FontSize = 11.5; tb.MaxWidth = W - 80;
+            b.Child = w; return b;
+        }
+
+        FrameworkElement Row(Monitor m)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var top = new DockPanel();
+            var val = new TextBlock { FontWeight = FontWeights.SemiBold, Width = 40, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(val, Dock.Right); top.Children.Add(val); values[m.Id] = val;
+            if (c.Mons.Count > 1)
+            {
+                var only = Ui.IconBtn("Only this screen", "Only " + m.Short + " stays on - the others go black (double-click one to bring it back)", () => { CloseQuietly(); c.ToggleOnly(m); });
+                only.Padding = new Thickness(6, 4, 6, 4); only.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(only, Dock.Right); top.Children.Add(only);
+            }
+            var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var ic = Icons.Make(m.Internal ? "display" : m.Connection == "HDMI" && !m.CanBrightness ? "tv" : "display", 13, m.CanBrightness ? Accent.Brush : Ui.Res("Muted"));
+            ic.Margin = new Thickness(0, 0, 8, 0); ic.VerticalAlignment = VerticalAlignment.Center; name.Children.Add(ic);
+            name.Children.Add(new TextBlock { Text = m.Short, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center });
+            if (m.Primary) name.Children.Add(new TextBlock { Text = "  main", FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center });
+            top.Children.Add(name);
+            sp.Children.Add(top);
+            var sl = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = 100, Foreground = Accent.FillBrush, Margin = new Thickness(0, 6, 0, 0), IsEnabled = m.CanBrightness };
+            System.Windows.Automation.AutomationProperties.SetName(sl, m.Short + " brightness");
+            if (m.CanBrightness)
+            {
+                sl.ToolTip = m.Via == "wmi" ? "Brightness (Windows' own control for this panel)" : "Brightness over DDC/CI";
+                sl.ValueChanged += (s, e) => { if (updating) return; c.SetBrightness(m, (int)Math.Round(sl.Value)); Refresh(); };
+                Wheel(sl);
+                sliders[m.Id] = sl;
+                sp.Children.Add(sl);
+            }
+            else
+            {
+                sl.Opacity = 0.35; sl.Value = 0; sp.Children.Add(sl);
+                var why = Ui.Small(!m.Probed ? "Asking the monitor..." : m.NoBrightnessReason ?? "No brightness control.");
+                why.Margin = new Thickness(0, 4, 0, 0); sp.Children.Add(why);
+            }
+            return sp;
+        }
+        void Wheel(Slider sl) { sl.PreviewMouseWheel += (s, e) => { sl.Value = Math.Max(0, Math.Min(100, Math.Round(sl.Value) + (e.Delta > 0 ? 2 : -2))); e.Handled = true; }; }
+
+        // values only (after a hotkey, the wheel or the pipe)
+        public void Refresh()
+        {
+            updating = true;
+            try
+            {
+                foreach (var m in c.Mons)
+                {
+                    TextBlock v; if (values.TryGetValue(m.Id, out v)) v.Text = m.CanBrightness && m.Brightness >= 0 ? m.Brightness + "%" : "-";
+                    Slider s; if (sliders.TryGetValue(m.Id, out s) && !s.IsMouseCaptureWithin && m.Brightness >= 0) s.Value = m.Brightness;
+                }
+                if (all != null) { var a = c.AllLevel; allValue.Text = a >= 0 ? a + "%" : "-"; if (!all.IsMouseCaptureWithin && a >= 0) all.Value = a; }
+            }
+            finally { updating = false; }
+        }
+    }
+}
