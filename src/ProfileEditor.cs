@@ -26,7 +26,7 @@ namespace HallowDisplay
 
         FrameworkElement Build()
         {
-            var root = new DockPanel { Margin = new Thickness(24, 18, 24, 18) };
+            var root = new DockPanel { Margin = new Thickness(24, 20, 24, 18) };
             var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
             var save = new Button { Content = "Save", Style = Ui.St("Accent"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(16, 8, 16, 8) };
             save.Click += (s, e) => Save();
@@ -37,7 +37,7 @@ namespace HallowDisplay
             var head = new StackPanel(); DockPanel.SetDock(head, Dock.Top);
             var t = new StackPanel { Orientation = Orientation.Horizontal };
             var gi = Icons.Make("gamepad", 18, Accent.Brush); gi.Margin = new Thickness(0, 0, 10, 0); gi.VerticalAlignment = VerticalAlignment.Center; t.Children.Add(gi);
-            t.Children.Add(new TextBlock { Text = isNew ? "New display profile" : "Display profile", FontSize = 19, FontWeight = FontWeights.SemiBold });
+            t.Children.Add(new TextBlock { Text = isNew ? "New display profile" : "Display profile", FontSize = 20, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             head.Children.Add(t);
             var nr = new DockPanel { Margin = new Thickness(0, 12, 0, 4) };
             var nl = new TextBlock { Text = "Game", Width = 100, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(nl, Dock.Left); nr.Children.Add(nl);
@@ -58,7 +58,7 @@ namespace HallowDisplay
             s = s ?? new MonitorSetting { MonitorId = m.Id };
             var sp = new StackPanel();
             var top = new StackPanel { Orientation = Orientation.Horizontal };
-            var ic = Icons.Make("display", 14, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; top.Children.Add(ic);
+            var ic = Icons.Make("display", 14, Ui.Res("Muted")); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; top.Children.Add(ic);
             top.Children.Add(new TextBlock { Text = m.Short, FontSize = 14, FontWeight = FontWeights.SemiBold });
             top.Children.Add(new TextBlock { Text = "   now " + m.Mode + (m.HdrOn ? ", HDR on" : ""), Foreground = Ui.Res("Muted"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
             sp.Children.Add(top);

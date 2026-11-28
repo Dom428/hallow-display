@@ -88,7 +88,7 @@ namespace HallowDisplay
             var ic = Icons.Make("sun", 14, Accent.Brush); ic.Margin = new Thickness(0, 0, 8, 0); ic.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(ic);
             head.Children.Add(title);
             var sp = new StackPanel(); sp.Children.Add(head); sp.Children.Add(rows);
-            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 12), Child = sp, Margin = new Thickness(6),
+            Content = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 12), Child = sp, Margin = new Thickness(6),
                 Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Opacity = 0.35 } };
             hide.Tick += (s, e) => { hide.Stop(); var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)); a.Completed += (o, x) => { if (Opacity == 0) Hide(); }; BeginAnimation(OpacityProperty, a); };
         }

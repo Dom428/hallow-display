@@ -30,6 +30,9 @@ namespace HallowDisplay
                     mw.Go(page);
                     Snap.Save(mw, Path.Combine(dir, "main-" + page + "-" + look + ".png"), 940, 0);
                 }
+                // 1.3: the narrowest the window goes (the name folds away, the tabs must not clip)
+                mw.Go("monitors"); Snap.Save(mw, Path.Combine(dir, "main-narrow-" + look + ".png"), 760, 0);
+                mw.Go("games"); Snap.Save(mw, Path.Combine(dir, "main-games-narrow-" + look + ".png"), 760, 0);
                 mw.CloseForReal();
 
                 var ed = new ProfileEditor(c, c.S.Profiles["eldenring"], false);

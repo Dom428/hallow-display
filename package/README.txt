@@ -1,9 +1,13 @@
-HALLOW DISPLAY 1.2 - monitors done right on Windows 11
+HALLOW DISPLAY 1.3 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.3
+- A cleaner, calmer look matching Hallow Hub: tabs along the top, Settings and a "..." More menu on the right, a slim status
+  line at the bottom, and your monitors drawn as Windows arranges them (click one to jump to its settings). Light and dark.
 
 NEW IN 1.2
 - A small brightness indicator near the tray when a hotkey, scrolling over the icon or a preset changes brightness.

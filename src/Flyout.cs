@@ -50,7 +50,7 @@ namespace HallowDisplay
             DockPanel.SetDock(open, Dock.Right); head.Children.Add(open);
             var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
-            title.Children.Add(new TextBlock { Text = " Display", FontSize = 15, FontWeight = FontWeights.SemiBold });
+            title.Children.Add(new TextBlock { Text = " DISPLAY", FontSize = 15 });
             head.Children.Add(title);
             sp.Children.Add(head);
             if (c.Engine.ActiveGame != null)
@@ -62,7 +62,7 @@ namespace HallowDisplay
             var can = c.Physical.Where(m => m.CanBrightness).ToList();
             if (can.Count >= 2)
             {
-                sp.Children.Add(new Border { Height = 1, Background = Ui.Res("Line"), Margin = new Thickness(0, 4, 0, 10) });
+                sp.Children.Add(new Border { Height = 4 });   // 1.3: space, not a rule
                 var top = new DockPanel();
                 allValue = new TextBlock { FontWeight = FontWeights.SemiBold, Width = 40, TextAlignment = TextAlignment.Right };
                 DockPanel.SetDock(allValue, Dock.Right); top.Children.Add(allValue);
@@ -81,7 +81,7 @@ namespace HallowDisplay
                 foreach (var p in c.S.Presets)
                 {
                     var pp = p;
-                    var b = new ToggleButton { Content = p.Name, Style = Ui.St("Chip"), IsChecked = p.Id == c.S.LastPreset, Margin = new Thickness(0, 0, 6, 6), ToolTip = p.Name + ": " + p.Summary() };
+                    var b = new ToggleButton { Content = p.Name, Style = Ui.St("Pill"), IsChecked = p.Id == c.S.LastPreset, Margin = new Thickness(0, 0, 6, 6), ToolTip = p.Name + ": " + p.Summary() };
                     b.Click += (s, e) => { c.ApplyPreset(pp, null, null); Rebuild(); };
                     pre.Children.Add(b);
                 }
@@ -92,18 +92,18 @@ namespace HallowDisplay
                 }
             }
             // footer
-            var foot = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-            var night = new ToggleButton { Content = "Night mode", Style = Ui.St("Chip"), IsChecked = c.NightWanted, Margin = new Thickness(0, 0, 6, 6), ToolTip = "A warm tint on your monitors (Night mode page: warmth and schedule)" };
+            var foot = new WrapPanel { Margin = new Thickness(-4, 6, 0, 0) };
+            var night = new ToggleButton { Content = "Night mode", Style = Ui.St("Pill"), IsChecked = c.NightWanted, Margin = new Thickness(0, 0, 6, 6), ToolTip = "A warm tint on your monitors (Night mode page: warmth and schedule)" };
             night.Click += (s, e) => { c.ToggleNight(); night.IsChecked = c.NightWanted; };
             foot.Children.Add(night);
-            var save = Ui.Btn("Save layout", "Remember where every window is for this monitor setup", () => { c.SaveLayout(null); Note(c.LastLayoutResult); });
+            var save = Ui.Ghost("Save layout", "Remember where every window is for this monitor setup", () => { c.SaveLayout(null); Note(c.LastLayoutResult); });
             save.Margin = new Thickness(0, 0, 6, 6); foot.Children.Add(save);
-            var rest = Ui.Btn("Put windows back", "Move windows back to where they were saved for this setup", () => { c.RestoreAuto(false); Note(c.LastLayoutResult); });
+            var rest = Ui.Ghost("Put windows back", "Move windows back to where they were saved for this setup", () => { c.RestoreAuto(false); Note(c.LastLayoutResult); });
             rest.Margin = new Thickness(0, 0, 6, 6); rest.IsEnabled = c.Layouts.Auto(c.SetupKey) != null; foot.Children.Add(rest);
             sp.Children.Add(foot);
             note = Ui.Small(""); note.Visibility = Visibility.Collapsed; sp.Children.Add(note);
             Refresh();
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 14, 16, 12), Child = sp };
+            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 16, 18, 12), Child = sp };
         }
         TextBlock note;
         void Note(string t) { note.Text = t ?? ""; note.Visibility = string.IsNullOrEmpty(t) ? Visibility.Collapsed : Visibility.Visible; }
@@ -127,7 +127,7 @@ namespace HallowDisplay
                 only.Padding = new Thickness(6, 4, 6, 4); only.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(only, Dock.Right); top.Children.Add(only);
             }
             var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var ic = Icons.Make(m.CloneOf != null ? "layer-group" : m.Internal ? "display" : m.Connection == "HDMI" && !m.CanBrightness ? "tv" : "display", 13, m.CanBrightness ? Accent.Brush : Ui.Res("Muted"));
+            var ic = Icons.Make(m.CloneOf != null ? "layer-group" : m.Internal ? "display" : m.Connection == "HDMI" && !m.CanBrightness ? "tv" : "display", 13, Ui.Res("Muted"));   // 1.3: the accent stays for the sliders
             ic.Margin = new Thickness(0, 0, 8, 0); ic.VerticalAlignment = VerticalAlignment.Center; name.Children.Add(ic);
             name.Children.Add(new TextBlock { Text = m.Short, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center });
             if (m.Primary) name.Children.Add(new TextBlock { Text = "  main", FontSize = 11, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center });

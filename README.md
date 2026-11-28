@@ -5,6 +5,15 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.3
+
+- **A cleaner, calmer look matching Hallow Hub**: text tabs along the top (Monitors, Brightness, Game profiles, Layouts,
+  Night & colour) with the accent underline, Settings and a More menu (save / put back the layout, night mode, stop the game
+  profile, check for updates, crash reports, quit) on the right, and a slim status line at the bottom (game profile, 15-second
+  test, night mode, follow the sun). The Monitors page opens with your monitors drawn as Windows arranges them - click one to
+  jump to its settings. Cards without outlines, quiet buttons for row actions, calm chips, muted section labels, slim scroll
+  bars and a calmer notice; light and dark both, and the window still works at its narrowest. Nothing else changed.
+
 ## What's new in 1.2
 
 - **Brightness OSD**: when a hotkey, scrolling over the tray icon (or Hub's wheel) or a preset changes brightness, a small
@@ -148,7 +157,7 @@ mode to Windows' settings.
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Display","version":"1.2","look":"dark"}` |
+| `ping` | `ok {"app":"Display","version":"1.3","look":"dark"}` |
 | `status` | `ok <status.json>` |
 | `open [monitors\|games\|layouts\|night\|settings\|flyout]` | `ok` |
 | `brightness <monitor\|all> <0-100>` (monitor = number, id or part of its name; fades) | `ok {"set":[{"monitor":1,"brightness":40}],"skipped":[{"monitor":3,"reason":"no brightness control"}]}` |

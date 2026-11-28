@@ -24,7 +24,8 @@ namespace HallowDisplay
         readonly Dictionary<string, TextBlock> brightVal = new Dictionary<string, TextBlock>();
         readonly Dictionary<string, TextBox> keyBoxes = new Dictionary<string, TextBox>();
         readonly Dictionary<string, TextBlock> keyNotes = new Dictionary<string, TextBlock>();
-        ContentControl body; StackPanel nav; TextBlock updateLine;
+        ContentControl body; StackPanel tabs; ToggleButton gear; TextBlock updateLine, brandName; DockPanel statusBar; ScrollViewer scroller;
+        readonly Dictionary<string, FrameworkElement> monCards = new Dictionary<string, FrameworkElement>();
         bool closingForReal, updating;
 
         public MainWindow(Controller controller)
@@ -39,29 +40,94 @@ namespace HallowDisplay
         public void CloseForReal() { closingForReal = true; Close(); }
         public void Go(string page) { if (Pages.Contains(page)) Page = page; Refresh(); }
 
+        // 1.3: the Hallow Hub shell - text tabs with the accent underline along the top, a More menu and Settings on the right,
+        // the page under them and a slim status line at the bottom
         FrameworkElement Build()
         {
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) }); g.ColumnDefinitions.Add(new ColumnDefinition());
-            var left = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 1, 0) };
-            nav = new StackPanel { Margin = new Thickness(14, 18, 14, 14) };
-            var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 2) };
-            title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 19, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
-            title.Children.Add(new TextBlock { Text = " Display", FontSize = 19, FontWeight = FontWeights.SemiBold });
-            nav.Children.Add(title);
-            nav.Children.Add(new TextBlock { Text = "v" + Program.Version, FontSize = 11.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(5, 0, 0, 18) });
+            var root = new DockPanel { LastChildFill = true };
+            var bar = new Grid { Height = 52 };
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); bar.ColumnDefinitions.Add(new ColumnDefinition()); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Hallow Display " + Program.Version };
+            var logo = Program.AppIcon(); if (logo != null) brand.Children.Add(new Image { Source = logo, Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+            brandName = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 15.5 };
+            brandName.Inlines.Add(new System.Windows.Documents.Run("HALLOW") { FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
+            brandName.Inlines.Add(new System.Windows.Documents.Run(" DISPLAY") { FontWeight = FontWeights.Normal });
+            brand.Children.Add(brandName);
+            Put(bar, brand, 0);
+            tabs = new StackPanel { Orientation = Orientation.Horizontal };
             for (int i = 0; i < Pages.Length; i++)
             {
-                var id = Pages[i];
-                var b = new ToggleButton { Content = PageNames[i], Style = Ui.St("Chip"), HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6), Padding = new Thickness(12, 8, 12, 8), Tag = id };
+                var id = Pages[i]; if (id == "settings") continue;
+                var b = new ToggleButton { Content = PageNames[i].ToUpperInvariant(), Style = Ui.St("Tab"), Tag = id };
+                System.Windows.Automation.AutomationProperties.SetName(b, PageNames[i]);
                 b.Click += (s, e) => { Page = id; Refresh(); };
-                nav.Children.Add(b);
+                tabs.Children.Add(b);
             }
-            left.Child = nav; g.Children.Add(left);
+            Put(bar, tabs, 1);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            var more = new Button { Content = "\u22EF", Style = Ui.St("Ghost"), FontSize = 15, Padding = new Thickness(10, 2, 10, 4), ToolTip = "More", Margin = new Thickness(0, 0, 2, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(more, "More");
+            more.Click += (s, e) => { var m = MoreMenu(); m.PlacementTarget = more; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
+            right.Children.Add(more);
+            gear = new ToggleButton { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings" };
+            gear.Click += (s, e) => { Page = Page == "settings" ? "monitors" : "settings"; Refresh(); };
+            right.Children.Add(gear);
+            Put(bar, right, 2);
+            var top = new Border { Background = Ui.Res("Bg"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
+            DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+
+            statusBar = new DockPanel { Margin = new Thickness(20, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
+            var foot = new Border { Background = Ui.Res("Panel"), Height = 30, Child = statusBar };
+            DockPanel.SetDock(foot, Dock.Bottom); root.Children.Add(foot);
+
             body = new ContentControl();
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            Grid.SetColumn(sv, 1); g.Children.Add(sv);
-            return g;
+            scroller = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            root.Children.Add(scroller);
+            // narrow windows: the name folds away first (the icon stays), so the tabs never clip
+            root.SizeChanged += (s, e) => brandName.Visibility = e.NewSize.Width < 880 ? Visibility.Collapsed : Visibility.Visible;
+            return root;
+        }
+        // rare actions: every one is also on its page
+        ContextMenu MoreMenu()
+        {
+            var m = new ContextMenu();
+            Action<string, string, Action> add = (text, icon, act) =>
+            {
+                var mi = new MenuItem { Header = text, Icon = Icons.Make(icon, 13, Ui.Res("Muted")) };
+                mi.Click += (s, e) => act(); m.Items.Add(mi);
+            };
+            add("Save layout now", "floppy-disk", () => { c.SaveLayout(null); Refresh(); });
+            add("Put windows back", "window-restore", () => { c.RestoreAuto(false); Refresh(); });
+            add(c.NightWanted ? "Night mode off" : "Night mode on", "moon", () => { c.ToggleNight(); Refresh(); });
+            if (c.Engine.ActiveGame != null) add("Stop the game profile now", "rotate-left", () => { c.RestoreProfileNow(); Refresh(); });
+            m.Items.Add(new Separator { Margin = new Thickness(6, 4, 6, 4), Background = Ui.Res("Line") });
+            add("Check for updates", "arrows-rotate", () => { if (c.HasUpdate) c.InstallUpdate(this); else { c.CheckForUpdate(true); Page = "settings"; Refresh(); } });
+            add("Crash reports", "folder-open", () => { try { Directory.CreateDirectory(Crash.Dir); Process.Start("explorer.exe", "\"" + Crash.Dir + "\""); } catch { } });
+            add("Quit Hallow Display", "power-off", () => c.Quit());
+            return m;
+        }
+        // the slim line at the bottom: what's going on in the background (a 15-second test, a game profile, night mode, the sun)
+        void FillStatus()
+        {
+            if (statusBar == null) return;
+            statusBar.Children.Clear();
+            var n = c.Mons.Count; var phys = c.Physical.Count();
+            var count = new TextBlock { Text = n + (n == 1 ? " monitor" : " monitors") + (phys > n ? " (" + phys + " screens)" : ""), FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            DockPanel.SetDock(count, Dock.Right); statusBar.Children.Add(count);
+            var parts = new List<string>();
+            if (c.Engine.TrialRunning) parts.Add(c.Engine.TrialText);
+            if (c.Engine.ActiveGame != null) parts.Add(c.Engine.ActiveName + " profile on");
+            if (c.NightWanted) parts.Add("Night mode on, " + c.S.NightKelvin + " K");
+            if (c.S.AutoBrightness) parts.Add("Follows the sun");
+            if (c.OnlyOn) parts.Add("Only one screen on");
+            var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (parts.Count > 0)
+            {
+                var dot = new System.Windows.Shapes.Ellipse { Width = 6, Height = 6, Fill = Accent.Brush, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                line.Children.Add(dot);
+            }
+            line.Children.Add(new TextBlock { Text = parts.Count > 0 ? string.Join("  ·  ", parts) : "Hallow Display " + Program.Version, FontSize = 11.5, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            statusBar.Children.Add(line);
         }
 
         public void Refresh()
@@ -69,9 +135,11 @@ namespace HallowDisplay
             if (body == null) return;
             // don't pull the page out from under a drag or someone typing
             if (IsVisible && (Mouse.LeftButton == MouseButtonState.Pressed || Keyboard.FocusedElement is TextBox)) { RefreshValues(); return; }
-            foreach (var b in nav.Children.OfType<ToggleButton>()) b.IsChecked = (string)b.Tag == Page;
-            bright.Clear(); brightVal.Clear(); keyBoxes.Clear(); keyNotes.Clear();
-            var sp = new StackPanel { Margin = new Thickness(26, 20, 26, 26) };
+            foreach (var b in tabs.Children.OfType<ToggleButton>()) b.IsChecked = (string)b.Tag == Page;
+            gear.IsChecked = Page == "settings";
+            bright.Clear(); brightVal.Clear(); keyBoxes.Clear(); keyNotes.Clear(); monCards.Clear();
+            FillStatus();
+            var sp = new StackPanel { Margin = new Thickness(24, 22, 24, 24), MaxWidth = 980 };
             switch (Page)
             {
                 case "brightness": BrightnessPage(sp); break;
@@ -100,13 +168,16 @@ namespace HallowDisplay
 
         static TextBlock H1(string text, string sub, StackPanel into)
         {
-            into.Children.Add(new TextBlock { Text = text, FontSize = 21, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) });
-            var s = Ui.Small(sub ?? ""); s.Margin = new Thickness(0, 0, 0, 14); s.FontSize = 12; into.Children.Add(s); return s;
+            into.Children.Add(new TextBlock { Text = text, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            var s = Ui.Small(sub ?? ""); s.Margin = new Thickness(0, 0, 0, sub == null ? 10 : 18); s.FontSize = 12; s.MaxWidth = 720; s.HorizontalAlignment = HorizontalAlignment.Left;
+            if (sub == null) s.Visibility = Visibility.Collapsed;
+            into.Children.Add(s); return s;
         }
+        // 1.3: small status tags - neutral, or a soft accent tint (never a solid accent block)
         static Border Chip(string text, bool accent)
         {
-            return new Border { Background = accent ? Accent.FillBrush : Pal.B("#2E2639"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = text, FontSize = 10, FontWeight = FontWeights.Bold, Foreground = accent ? Accent.FillTextBrush : Ui.Res("Muted") } };
+            return new Border { Background = accent ? Pal.Tint(48, Accent.Hex) : Pal.B("#2E2639"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = text, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = accent ? Accent.Brush : Ui.Res("Muted") } };
         }
         static Grid Row2(double labelWidth)
         {
@@ -117,7 +188,8 @@ namespace HallowDisplay
         static void Put(Grid g, UIElement e, int col) { Grid.SetColumn(e, col); g.Children.Add(e); }
         static Border Note(string text, string icon, bool warn)
         {
-            var b = new Border { Background = Pal.B("#1A1522"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 8, 0, 0) };
+            // 1.3: no outline - a soft surface a shade off the card
+            var b = new Border { Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 12, 0, 0) };
             var d = new DockPanel();
             var ic = Icons.Make(icon, 13, warn ? Pal.B("#FFB060") : Accent.Brush); ic.Margin = new Thickness(0, 1, 10, 0); ic.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
             d.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = warn ? Pal.B("#FFB060") : Ui.Res("Muted") });
@@ -128,37 +200,62 @@ namespace HallowDisplay
         void MonitorsPage(StackPanel sp)
         {
             H1("Monitors", c.Mons.Count + (c.Mons.Count == 1 ? " monitor" : " monitors") + " connected. Brightness goes over DDC/CI (or Windows' own control on a laptop panel); a new resolution, refresh rate or HDR setting is tried for 15 seconds first.", sp);
-            if (c.Engine.TrialRunning) { var nb = Note(c.Engine.TrialText + " - waiting for Keep changes or Go back.", "stopwatch", true); nb.Margin = new Thickness(0, 0, 0, 12); sp.Children.Add(nb); }
-            if (c.Engine.ActiveGame != null) { var nb = Note(c.Engine.ActiveName + "'s display profile is on - your normal settings come back when it closes.", "gamepad", false); nb.Margin = new Thickness(0, 0, 0, 12); sp.Children.Add(nb); }
-            foreach (var m in c.Mons) sp.Children.Add(MonitorCard(m));
+            if (c.Engine.TrialRunning) { var nb = Note(c.Engine.TrialText + " - waiting for Keep changes or Go back.", "stopwatch", true); nb.Background = Ui.Res("Panel"); nb.Margin = new Thickness(0, 0, 0, 12); sp.Children.Add(nb); }
+            if (c.Engine.ActiveGame != null) { var nb = Note(c.Engine.ActiveName + "'s display profile is on - your normal settings come back when it closes.", "gamepad", false); nb.Background = Ui.Res("Panel"); nb.Margin = new Thickness(0, 0, 0, 12); sp.Children.Add(nb); }
+            if (c.Mons.Count > 0) sp.Children.Add(Arrangement());
+            foreach (var m in c.Mons) { var card = MonitorCard(m); monCards[m.Id] = card; sp.Children.Add(card); }
             if (c.Mons.Count == 0) sp.Children.Add(Ui.Small("Windows reports no active monitors."));
+        }
+        // 1.3: the monitors as Windows arranges them, to scale - click one to jump to its settings (read only: the arrangement
+        // itself stays in Windows' Display settings)
+        FrameworkElement Arrangement()
+        {
+            const double H = 168;
+            var cv = new Canvas { Height = H, ClipToBounds = true };
+            var mons = c.Mons.ToList();
+            Action<double> draw = w =>
+            {
+                cv.Children.Clear(); if (w <= 0) return;
+                int l = mons.Min(m => m.Bounds.X), t = mons.Min(m => m.Bounds.Y), r = mons.Max(m => m.Bounds.Right), b = mons.Max(m => m.Bounds.Bottom);
+                double uw = Math.Max(1, r - l), uh = Math.Max(1, b - t), pad = 8;
+                var k = Math.Min((w - 2 * pad) / uw, (H - 2 * pad) / uh);
+                double ox = (w - uw * k) / 2, oy = (H - uh * k) / 2;
+                foreach (var m in mons)
+                {
+                    var mm = m;
+                    double x = ox + (m.Bounds.X - l) * k + 2, y = oy + (m.Bounds.Y - t) * k + 2, mw = Math.Max(10, m.Bounds.W * k - 4), mh = Math.Max(10, m.Bounds.H * k - 4);
+                    var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(8, 4, 8, 4) };
+                    info.Children.Add(new TextBlock { Text = m.Index.ToString(), FontSize = 17, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+                    info.Children.Add(new TextBlock { Text = m.Short, FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = Math.Max(0, mw - 16) });
+                    var sub = m.Mode.Size + (m.Clones.Count > 0 ? "  ·  +" + m.Clones.Count + " duplicate" : "") + (m.Primary ? "  ·  main" : "");
+                    if (mh > 64) info.Children.Add(new TextBlock { Text = sub, FontSize = 10.5, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = Math.Max(0, mw - 16) });
+                    var tile = new Border { Width = mw, Height = mh, CornerRadius = new CornerRadius(6), Background = Pal.B("#2E2639"), Cursor = Cursors.Hand, Child = info,
+                        BorderThickness = new Thickness(0, 0, 0, m.Primary ? 3 : 0), BorderBrush = Ui.Res("Muted"), ToolTip = m.Short + " - " + m.Mode + " (" + m.Connection + "). Click for its settings." };
+                    tile.MouseEnter += (s, e) => tile.Background = Pal.B("#3A3248");
+                    tile.MouseLeave += (s, e) => tile.Background = Pal.B("#2E2639");
+                    tile.MouseLeftButtonUp += (s, e) => { FrameworkElement card; if (monCards.TryGetValue(mm.Id, out card)) card.BringIntoView(); };
+                    Canvas.SetLeft(tile, x); Canvas.SetTop(tile, y); cv.Children.Add(tile);
+                }
+            };
+            cv.SizeChanged += (s, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) draw(e.NewSize.Width); };
+            var card0 = Ui.Card(cv); card0.Padding = new Thickness(12); return card0;
         }
         FrameworkElement MonitorCard(Monitor m)
         {
             var sp = new StackPanel();
-            var top = new DockPanel();
-            var ren = Ui.Btn("Rename...", "Give this monitor your own name", () => { var n = Prompt.Ask(this, "Rename monitor", "A name for " + (m.Name ?? "this monitor") + " (empty = its own name):", m.Short); if (n != null) c.Rename(m, n); });
-            DockPanel.SetDock(ren, Dock.Right); top.Children.Add(ren);
-            var t = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var ic = Icons.Make("display", 15, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); ic.VerticalAlignment = VerticalAlignment.Center; t.Children.Add(ic);
-            t.Children.Add(new TextBlock { Text = m.Short, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            if (m.Primary) t.Children.Add(Chip("MAIN", false));
-            if (m.HdrOn) t.Children.Add(Chip("HDR", true));
-            if (c.OnlyKeep != null && c.OnlyKeep != m.Id) t.Children.Add(Chip("BLACKED OUT", false));
-            top.Children.Add(t); sp.Children.Add(top);
-            sp.Children.Add(Ui.Small(m.Mode + "  ·  " + m.Connection + "  ·  #" + m.Index + "  ·  " + m.Id));
+            sp.Children.Add(MonitorHead(m, m.Primary ? "MAIN" : null, "Give this monitor your own name", false));
 
             Controls(sp, m);
 
             // resolution / refresh
             List<DisplayMode> modes; try { modes = c.Hw.Modes(m); } catch { modes = new List<DisplayMode>(); }
-            var mr = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var mr = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
             mr.Children.Add(new TextBlock { Text = "Resolution", Width = 100, VerticalAlignment = VerticalAlignment.Center });
             var sizes = modes.Select(x => x.Size).Distinct().ToList();
             var res = new ComboBox { Style = Ui.St("Combo"), Width = 150, ItemsSource = sizes, SelectedItem = m.Mode.Size, Margin = new Thickness(0, 0, 14, 0) };
             mr.Children.Add(res);
             mr.Children.Add(new TextBlock { Text = "Refresh rate", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
-            var hz = new ComboBox { Style = Ui.St("Combo"), Width = 100, Margin = new Thickness(0, 0, 14, 0) };
+            var hz = new ComboBox { Style = Ui.St("Combo"), Width = 100, Margin = new Thickness(0, 0, 10, 0) };
             mr.Children.Add(hz);
             var test = Ui.Btn("Test for 15 seconds", "Switch now - it goes back by itself unless you press Keep changes", null);
             test.IsEnabled = false; mr.Children.Add(test);
@@ -190,22 +287,39 @@ namespace HallowDisplay
             else sp.Children.Add(Ui.Small("No HDR on this monitor (or Windows doesn't report it)."));
 
             // 1.1: duplicate (clone) mode - the other physical screens showing this picture, each with its own brightness
+            // (1.3: each in its own inset panel instead of under a rule)
             foreach (var cl in m.Clones)
             {
-                var cc = cl;
-                sp.Children.Add(new Border { Height = 1, Background = Ui.Res("Line"), Margin = new Thickness(0, 14, 0, 10) });
-                var ct = new DockPanel();
-                var cren = Ui.Btn("Rename...", "Give this screen your own name", () => { var n = Prompt.Ask(this, "Rename monitor", "A name for " + (cc.Name ?? "this monitor") + " (empty = its own name):", cc.Short); if (n != null) c.Rename(cc, n); });
-                DockPanel.SetDock(cren, Dock.Right); ct.Children.Add(cren);
-                var cn = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                var ci = Icons.Make("layer-group", 13, Accent.Brush); ci.Margin = new Thickness(0, 0, 8, 0); ci.VerticalAlignment = VerticalAlignment.Center; cn.Children.Add(ci);
-                cn.Children.Add(new TextBlock { Text = cl.Short, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-                cn.Children.Add(Chip("DUPLICATE", false));
-                ct.Children.Add(cn); sp.Children.Add(ct);
-                sp.Children.Add(Ui.Small("Shows the same picture (duplicate mode) - a separate physical monitor, so it has its own brightness over DDC/CI.  ·  " + cl.Connection + "  ·  #" + cl.Index + "  ·  " + cl.Id));
-                Controls(sp, cl);
+                var csp = new StackPanel();
+                csp.Children.Add(MonitorHead(cl, "DUPLICATE", "Give this screen your own name", true));
+                Controls(csp, cl);
+                sp.Children.Add(new Border { Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 16, 0, 0), Child = csp });
             }
             return Ui.Card(sp);
+        }
+        // a monitor's heading: an icon tile, the name with its tags, a muted line of facts, and a quiet Rename on the right
+        FrameworkElement MonitorHead(Monitor m, string tag, string renameTip, bool clone)
+        {
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var ren = Ui.Ghost("Rename...", renameTip, () => { var n = Prompt.Ask(this, "Rename monitor", "A name for " + (m.Name ?? "this monitor") + " (empty = its own name):", m.Short); if (n != null) c.Rename(m, n); });
+            ren.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(ren, Dock.Right); head.Children.Add(ren);
+            var tileSize = clone ? 30 : 36;
+            var tile = new Border { Width = tileSize, Height = tileSize, CornerRadius = new CornerRadius(8), Background = Pal.B(clone ? "#2A2333" : "#2E2639"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top,
+                Child = Icons.Make(clone ? "layer-group" : m.Connection == "HDMI" && !m.CanBrightness ? "tv" : "display", clone ? 13 : 15, Ui.Res("Text")) };
+            DockPanel.SetDock(tile, Dock.Left); head.Children.Add(tile);
+            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var t = new WrapPanel();
+            t.Children.Add(new TextBlock { Text = m.Short, FontSize = clone ? 13.5 : 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            var tags = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (tag != null) tags.Children.Add(Chip(tag, false));
+            if (m.HdrOn && !clone) tags.Children.Add(Chip("HDR", true));
+            if (c.OnlyKeep != null && c.OnlyKeep != m.Id) tags.Children.Add(Chip("BLACKED OUT", false));
+            t.Children.Add(tags); txt.Children.Add(t);
+            var facts = clone ? "Shows the same picture (duplicate mode) - a separate physical monitor, so it has its own brightness over DDC/CI.  ·  " + m.Connection + "  ·  #" + m.Index + "  ·  " + m.Id
+                : m.Mode + "  ·  " + m.Connection + "  ·  #" + m.Index + "  ·  " + m.Id;
+            var f = Ui.Small(facts); f.Margin = new Thickness(0, 2, 0, 0); txt.Children.Add(f);
+            head.Children.Add(txt);
+            return head;
         }
         // brightness, contrast and (1.1) the monitor's own menu - volume, colour preset, input - only where its capabilities list them
         void Controls(StackPanel sp, Monitor m)
@@ -219,7 +333,7 @@ namespace HallowDisplay
             else
             {
                 var r = new DockPanel { Margin = new Thickness(0, 10, 0, 4) };
-                var again = Ui.Btn("Check again", "Ask the monitor again (after turning DDC/CI on in its menu, or changing the cable)", () => c.CheckAgain(m));
+                var again = Ui.Ghost("Check again", "Ask the monitor again (after turning DDC/CI on in its menu, or changing the cable)", () => c.CheckAgain(m));
                 again.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(again, Dock.Right); if (!m.Internal) r.Children.Add(again);
                 r.Children.Add(new TextBlock { Text = "No brightness control.  " + (m.Probed ? m.NoBrightnessReason : "Asking the monitor..."), TextWrapping = TextWrapping.Wrap, Foreground = Pal.B("#FFB060"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center });
                 sp.Children.Add(r);
@@ -346,7 +460,7 @@ namespace HallowDisplay
                 var at = day.AddMinutes(i * 10); var lv = SunSchedule.LevelAt(at, t, c.S.DayLevel, c.S.NightLevel, c.S.SunTransition);
                 pts.Add(new Point(i * W / (24 * 6), H - lv * (H - 4) / 100.0 - 2));
             }
-            cv.Children.Add(new System.Windows.Shapes.Rectangle { Width = W, Height = H, Fill = Pal.B("#211B2A"), RadiusX = 6, RadiusY = 6 });
+            cv.Children.Add(new System.Windows.Shapes.Rectangle { Width = W, Height = H, Fill = Ui.Res("Bg"), RadiusX = 6, RadiusY = 6 });
             var fill = new PointCollection(pts) { new Point(W, H), new Point(0, H) };
             cv.Children.Add(new System.Windows.Shapes.Polygon { Points = fill, Fill = Pal.Tint(50, Accent.Hex) });
             cv.Children.Add(new System.Windows.Shapes.Polyline { Points = pts, Stroke = Accent.Brush, StrokeThickness = 2 });
@@ -364,7 +478,7 @@ namespace HallowDisplay
             var d = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(btns, Dock.Right);
             var ap = Ui.Btn("Apply", "Set every monitor to " + p.Name, () => { c.ApplyPreset(p, null, null); Refresh(); }); ap.Margin = new Thickness(8, 0, 0, 0); btns.Children.Add(ap);
-            if (p.Monitors != null && p.Monitors.Count > 0) { var one = Ui.Btn("One level", "Use one level for every monitor instead", () => { p.Monitors = null; if (p.Level < 0) p.Level = 50; c.S.Save(); Refresh(); }); one.Margin = new Thickness(6, 0, 0, 0); btns.Children.Add(one); }
+            if (p.Monitors != null && p.Monitors.Count > 0) { var one = Ui.Ghost("One level", "Use one level for every monitor instead", () => { p.Monitors = null; if (p.Level < 0) p.Level = 50; c.S.Save(); Refresh(); }); one.Margin = new Thickness(6, 0, 0, 0); btns.Children.Add(one); }
             if (!p.BuiltIn) { var del = Ui.IconBtn("Delete", "Delete the " + p.Name + " preset", () => { c.DeletePreset(p); Refresh(); }); del.Margin = new Thickness(6, 0, 0, 0); btns.Children.Add(del); }
             d.Children.Add(btns);
             var name = new StackPanel { Width = 150, VerticalAlignment = VerticalAlignment.Center };
@@ -399,7 +513,7 @@ namespace HallowDisplay
             var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             var addRun = Ui.Btn("Add the running game", "Make a profile for the game that's running now", () => { var k = c.Games.Current; if (k == null) return; Edit(NewProfile(k, c.Games.CurrentName), true); });
             addRun.IsEnabled = run != null && !c.S.Profiles.ContainsKey(run); addRun.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(addRun);
-            var addExe = Ui.Btn("Add a game...", "Pick a game's .exe", () =>
+            var addExe = Ui.Primary("Add a game...", "Pick a game's .exe", () =>
             {
                 var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programs (*.exe)|*.exe", Title = "Pick the game's .exe" };
                 if (d.ShowDialog(this) != true) return;
@@ -432,17 +546,21 @@ namespace HallowDisplay
             on.Click += (s, e) => { p.On = on.IsChecked == true; c.SaveProfile(p); };
             System.Windows.Automation.AutomationProperties.SetName(on, p.Name + " profile on");
             btns.Children.Add(on);
-            var ed = Ui.Btn("Edit...", "Change " + p.Name + "'s display settings", () => Edit(p, false)); ed.Margin = new Thickness(0, 0, 6, 0); btns.Children.Add(ed);
+            var ed = Ui.Ghost("Edit...", "Change " + p.Name + "'s display settings", () => Edit(p, false)); ed.Margin = new Thickness(0, 0, 6, 0); btns.Children.Add(ed);
             btns.Children.Add(Ui.IconBtn("Delete", "Delete " + p.Name + "'s profile", () => { if (MessageBox.Show(this, "Delete the display profile for " + p.Name + "?", "Hallow Display", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) { c.DeleteProfile(p.Key); Refresh(); } }));
             top.Children.Add(btns);
-            var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var gi = Icons.Make("gamepad", 15, Accent.Brush); gi.Margin = new Thickness(0, 0, 10, 0); gi.VerticalAlignment = VerticalAlignment.Center; title.Children.Add(gi);
-            title.Children.Add(new TextBlock { Text = p.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            // 1.3: an icon tile, the name with its tag and the .exe under it (as on the monitor cards); the settings line up under the name
+            var tile = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Background = Pal.B("#2E2639"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top, Child = Icons.Make("gamepad", 15, Ui.Res("Text")) };
+            DockPanel.SetDock(tile, Dock.Left); top.Children.Add(tile);
+            var title = new StackPanel { Orientation = Orientation.Horizontal };
+            title.Children.Add(new TextBlock { Text = p.Name, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             if (c.Engine.ActiveGame == p.Key) title.Children.Add(Chip("ON NOW", true));
             else if (c.Games.Current == p.Key) title.Children.Add(Chip("PLAYING NOW", false));
-            top.Children.Add(title);
+            var tt = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; tt.Children.Add(title);
+            var exe = Ui.Small(p.Key + ".exe"); exe.Margin = new Thickness(0, 1, 0, 0); tt.Children.Add(exe);
+            top.Children.Add(tt);
             sp.Children.Add(top);
-            sp.Children.Add(Ui.Small(p.Key + ".exe"));
+            var outer = sp; sp = new StackPanel { Margin = new Thickness(48, 4, 0, 0) }; outer.Children.Add(sp);
             var any = false;
             foreach (var s in p.Monitors.Where(x => x.ChangesSomething))
             {
@@ -454,7 +572,7 @@ namespace HallowDisplay
                 sp.Children.Add(new TextBlock { Text = (m != null ? m.Short : (s.MonitorName ?? "A monitor") + " (not connected)") + ":  " + string.Join(",  ", parts), Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, Foreground = m != null ? Ui.Res("Text") : Ui.Res("Muted") });
             }
             if (!any) sp.Children.Add(new TextBlock { Text = "Changes nothing yet - click Edit... to pick settings.", Margin = new Thickness(0, 6, 0, 0), Foreground = Ui.Res("Muted") });
-            return Ui.Card(sp);
+            return Ui.Card(outer);
         }
 
         // ================================================================ layouts
@@ -468,7 +586,7 @@ namespace HallowDisplay
             top.Children.Add(Ui.Small(auto != null ? "Saved: " + auto.Windows.Count + (auto.Windows.Count == 1 ? " window" : " windows") + ", " + When(auto.Saved) + ". Updated by itself every 20 seconds while nothing changes (not during games)."
                 : "Nothing saved for this setup yet - it's saved by itself after 20 quiet seconds, or click Save layout now."));
             var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-            var save = Ui.Btn("Save layout now", "Remember where every window is, for this setup", () => { c.SaveLayout(null); Refresh(); }); save.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(save);
+            var save = Ui.Primary("Save layout now", "Remember where every window is, for this setup", () => { c.SaveLayout(null); Refresh(); }); save.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(save);
             var rest = Ui.Btn("Restore now", "Put windows back where they were saved for this setup", () => { c.RestoreAuto(false); Refresh(); }); rest.IsEnabled = auto != null; rest.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(rest);
             var named = Ui.Btn("Save as named layout...", "Keep this arrangement under a name (Work, Streaming...)", () => { var n = Prompt.Ask(this, "Save layout", "A name for this layout:", ""); if (!string.IsNullOrWhiteSpace(n)) { c.SaveLayout(n); Refresh(); } });
             row.Children.Add(named);
@@ -545,7 +663,7 @@ namespace HallowDisplay
         {
             var d = new DockPanel { Margin = new Thickness(0, 4, 0, 8) };
             var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(btns, Dock.Right);
-            var r = Ui.Btn("Restore", "Put windows back like this", restore); r.Margin = new Thickness(6, 0, 6, 0); btns.Children.Add(r);
+            var r = Ui.Ghost("Restore", "Put windows back like this", restore); r.Margin = new Thickness(6, 0, 6, 0); btns.Children.Add(r);
             btns.Children.Add(Ui.IconBtn("Forget", "Forget this layout", forget));
             d.Children.Add(btns);
             var t = new StackPanel();
@@ -640,7 +758,7 @@ namespace HallowDisplay
                 bool quiet = false;
                 foreach (var k in new[] { ColourTemp.Warm, ColourTemp.Neutral, ColourTemp.Cool })
                 {
-                    var kk = k; var tb = new ToggleButton { Content = ColourTemp.Name(k), Style = Ui.St("Chip"), IsChecked = own == k, Margin = new Thickness(0, 0, 6, 0), ToolTip = ColourTemp.Text(k) };
+                    var kk = k; var tb = new ToggleButton { Content = ColourTemp.Name(k), Style = Ui.St("Pill"), IsChecked = own == k, Margin = new Thickness(0, 0, 6, 0), ToolTip = ColourTemp.Text(k) };
                     tb.Click += (o, e) => { quiet = true; sl.Value = kk; quiet = false; apply.Stop(); c.SetTemp(mm, kk); Refresh(); };
                     chips.Children.Add(tb);
                 }
@@ -719,7 +837,7 @@ namespace HallowDisplay
             var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
             var up = Ui.Btn("Check for updates", "Looks for a newer version on GitHub (asks before installing)", () => { if (c.HasUpdate) c.InstallUpdate(this); else { c.CheckForUpdate(true); Refresh(); } }); up.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(up);
             var cr = Ui.Btn("Crash reports", "Reports stay on this PC", () => { try { Directory.CreateDirectory(Crash.Dir); Process.Start("explorer.exe", "\"" + Crash.Dir + "\""); } catch { } }); cr.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(cr);
-            row.Children.Add(Ui.Btn("Quit", "Close Hallow Display - display changes it made are put back first", () => c.Quit()));
+            row.Children.Add(Ui.Ghost("Quit", "Close Hallow Display - display changes it made are put back first", () => c.Quit()));
             ab.Children.Add(row);
             ab.Children.Add(Ui.Small("Everything stays on this PC. Other Hallow apps see monitor names and settings, never your window titles. \"HallowDisplay.exe --probe\" prints a read-only report of your monitors (for bug reports). Icons: Font Awesome Free (CC BY 4.0)."));
             sp.Children.Add(Ui.Card(ab));
