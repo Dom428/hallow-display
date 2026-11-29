@@ -1,9 +1,18 @@
-HALLOW DISPLAY 1.3 - monitors done right on Windows 11
+HALLOW DISPLAY 1.4 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.4
+- Colour profiles (Night & colour page): see which colour profile (ICC) each monitor uses, switch to another installed one, or
+  reset it to Windows' default. Only your own Windows account's setting changes, and every switch is tried for 15 seconds first -
+  do nothing and it goes back.
+- HDR page: each monitor's HDR state and the SDR content brightness Windows uses in HDR, HDR on / off (tried for 15 seconds
+  first), Windows' HDR settings, and a short calibration guide that opens Windows HDR Calibration (or its Store page if it
+  isn't installed - nothing is downloaded).
+- Update notices show patch versions in full (v1.4.1).
 
 NEW IN 1.3
 - A cleaner, calmer look matching Hallow Hub: tabs along the top, Settings and a "..." More menu on the right, a slim status

@@ -21,14 +21,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Display")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Monitors done right: brightness, game profiles, window layouts, night mode")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace HallowDisplay
 {
     public static class Program
     {
-        public const string Version = "1.3";
+        public const string Version = "1.4";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -142,7 +142,11 @@ namespace HallowDisplay
             Layouts = new LayoutStore(snap ? null : Paths.Layouts);
             Engine = new ProfileEngine(Hw, Journal, () => Mons);
             Engine.BrightnessWritten = (m, v) => { if (pump != null) pump.Known("b:" + m.Id, v); };
+            var rd = Hw as RealDisplay;   // 1.4: colour profiles / HDR info - fakes in tests, test mode and --snap
+            Colour = rd != null && !fake ? (IColourSystem)new RealColour(rd) : FakeColour.Sample();
+            Engine.Colour = Colour;
         }
+        public IColourSystem Colour;
         // test mode / --snap: made-up windows on the made-up monitors (never real ones)
         public static FakeWindows SampleWindows()
         {
@@ -561,6 +565,29 @@ namespace HallowDisplay
             RefreshViews();
             return null;
         }
+
+        // ================================================================ 1.4: colour profiles - the same 15-second test (file = null: Windows' default)
+        public string TryColour(Monitor m, string file, Window owner)
+        {
+            var err = Engine.StartColourTrial(m, file);
+            if (err != null) return err;
+            if (Paths.TestMode || SnapMode) { RefreshViews(); return null; }   // tests drive Keep / Go back themselves
+            confirm = new ConfirmDialog(Engine.TrialText, 15);
+            confirm.Decided = keep =>
+            {
+                confirm = null;
+                if (keep) Engine.KeepTrial();
+                else { var r = Engine.RevertTrial(); if (!r.Ok) Flash("triangle-exclamation", r.Summary, 5); }
+                RefreshViews(); WriteStatus(false);
+            };
+            confirm.PlaceOn(m);
+            confirm.Show(); confirm.Activate();
+            RefreshViews();
+            return null;
+        }
+        public string IccFor(Monitor m) { try { return Colour.Get(m).InUse; } catch { return null; } }
+        public int SdrFor(Monitor m) { try { var n = Colour.SdrWhiteNits(m); return n < 0 ? -1 : (int)Math.Round(n); } catch { return -1; } }
+        public bool OpenColourThing(string what) { if (Paths.TestMode || SnapMode) return false; return Colour.Open(what); }
 
         // ================================================================ night mode
         public bool NightWanted { get { return !nightPaused && (S.NightOn || (S.NightScheduled && NightMath.InWindow(Now(), S.NightFrom, S.NightTo))); } }
@@ -1055,7 +1082,8 @@ namespace HallowDisplay
                 { "cloneOf", m.CloneOf == null ? null : (object)m.CloneOf.Index },
                 { "contrastSupported", m.CanContrast }, { "volume", m.CanVolume ? m.Volume : -1 }, { "volumeSupported", m.CanVolume },
                 { "inputSupported", m.CanInput }, { "input", m.CanInput && m.Input > 0 ? Vcp.InputName(m.Input) : null },
-                { "inputs", Vcp.Inputs(m.Vcp).Select(i => i.Value).ToList() }, { "colourPresetSupported", m.CanColorPreset } }).ToList();
+                { "inputs", Vcp.Inputs(m.Vcp).Select(i => i.Value).ToList() }, { "colourPresetSupported", m.CanColorPreset },
+                { "iccProfile", m.CloneOf == null ? IccFor(m) : null }, { "sdrNits", m.CloneOf == null ? SdrFor(m) : -1 } }).ToList();   // 1.4
             return Family.Json(new Dictionary<string, object> {
                 { "app", "Display" }, { "version", Program.Version }, { "updated", Family.Time(DateTime.Now) }, { "running", !exiting },
                 { "monitors", mons }, { "profileActive", Engine.ActiveName }, { "game", Games.CurrentName }, { "profilesOn", S.ProfilesOn }, { "profileCount", S.Profiles.Count },
@@ -1099,7 +1127,7 @@ namespace HallowDisplay
                     S.LastUpdateCheck = DateTime.Now.ToString("s"); S.Save();
                     if (r == null) { if (manual) UpdateText = "Couldn't reach GitHub - try again later."; }
                     else if (!Updater.IsNewer(r)) { if (manual) UpdateText = "You have the newest version (v" + Program.Version + ")."; }
-                    else { pending = r; UpdateText = "Hallow Display v" + r.Version.ToString(2) + " is available."; if (!manual) Balloon("Hallow Display", UpdateText + " Open it to update."); }
+                    else { pending = r; UpdateText = "Hallow Display v" + Updater.Show(r.Version) + " is available."; if (!manual) Balloon("Hallow Display", UpdateText + " Open it to update."); }
                     if (main != null) main.Refresh();
                 }));
             }) { IsBackground = true }.Start();
@@ -1108,7 +1136,7 @@ namespace HallowDisplay
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (MessageBox.Show(owner, "Install Hallow Display v" + pending.Version.ToString(2) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself. Your settings, profiles and layouts are kept, and any display change it made is put back first.", "Update Hallow Display", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(owner, "Install Hallow Display v" + Updater.Show(pending.Version) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself. Your settings, profiles and layouts are kept, and any display change it made is put back first.", "Update Hallow Display", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             PutEverythingBack();
             var r = pending; UpdateText = "Updating...";
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Display reopens by itself."; if (main != null) main.Refresh(); })); }) { IsBackground = true }.Start();

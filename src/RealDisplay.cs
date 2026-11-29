@@ -367,6 +367,15 @@ namespace HallowDisplay
             return DC.DisplayConfigSetDeviceInfo(ref s) == 0;
         }
 
+        // 1.4: the SDR content brightness Windows uses while HDR is on (DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, read only):
+        // SDRWhiteLevel is in thousandths of 80 nits. -1 = Windows didn't say.
+        public double SdrWhiteNits(Monitor m)
+        {
+            var t = m.Native as Tag; if (t == null) return -1;
+            var w = new DC.SDR_WHITE_LEVEL(); w.header = Header(11, Marshal.SizeOf(typeof(DC.SDR_WHITE_LEVEL)), new DC.LUID { Low = t.AdapterLow, High = t.AdapterHigh }, t.TargetId);
+            try { return DC.DisplayConfigGetDeviceInfo(ref w) == 0 && w.level > 0 ? w.level * 80.0 / 1000 : -1; } catch { return -1; }
+        }
+
         // ================================================================ gamma
         public ushort[] GetGamma(Monitor m)
         {
@@ -403,6 +412,7 @@ namespace HallowDisplay
         [StructLayout(LayoutKind.Sequential)] public struct ADVANCED_COLOR_INFO { public HEADER header; public uint value, colorEncoding, bitsPerColorChannel; }
         [StructLayout(LayoutKind.Sequential)] public struct ADVANCED_COLOR_INFO_2 { public HEADER header; public uint value, colorEncoding, bitsPerColorChannel, activeColorMode; }
         [StructLayout(LayoutKind.Sequential)] public struct SET_STATE { public HEADER header; public uint value; }
+        [StructLayout(LayoutKind.Sequential)] public struct SDR_WHITE_LEVEL { public HEADER header; public uint level; }   // 1.4
 
         [DllImport("user32.dll")] public static extern int GetDisplayConfigBufferSizes(uint flags, out uint numPaths, out uint numModes);
         [DllImport("user32.dll")] public static extern int QueryDisplayConfig(uint flags, ref uint numPaths, [Out] PATH_INFO[] paths, ref uint numModes, [Out] MODE_INFO[] modes, IntPtr topology);
@@ -411,5 +421,6 @@ namespace HallowDisplay
         [DllImport("user32.dll")] public static extern int DisplayConfigGetDeviceInfo(ref ADVANCED_COLOR_INFO p);
         [DllImport("user32.dll")] public static extern int DisplayConfigGetDeviceInfo(ref ADVANCED_COLOR_INFO_2 p);
         [DllImport("user32.dll")] public static extern int DisplayConfigSetDeviceInfo(ref SET_STATE p);
+        [DllImport("user32.dll")] public static extern int DisplayConfigGetDeviceInfo(ref SDR_WHITE_LEVEL p);
     }
 }

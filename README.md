@@ -5,6 +5,23 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.4
+
+- **Colour profiles (ICC)** (Night & colour page): each monitor's colour profile in use (yours, or Windows' default), every
+  profile installed in Windows' colour folder, **switch** a monitor to another one and **Reset to default**. Only your own Windows
+  account's setting changes (Windows' per-user colour settings, `mscms` `Wcs*` calls - no admin; other accounts keep theirs), and
+  each switch or reset is a **15-second test** like a new resolution: the profile before goes into `restore.json` first, *Keep
+  changes* keeps it, doing nothing / *Go back* / a crash puts it back. Reset = stop using your own profile for that monitor, so
+  Windows' system-wide default (or sRGB when there is none) applies again. *Open Windows' Colour Management* for adding or
+  removing profiles.
+- **HDR page** (new tab, pipe `open hdr`): per monitor the HDR state, the **SDR content brightness** Windows uses in HDR (read
+  with `DisplayConfigGetDeviceInfo` - shown in nits and as Windows' slider position; *shown, not changed*: there's no supported
+  way for another app to set it), an **HDR switch** (the same 15-second test as the Monitors page), *Windows' HDR settings*, and a
+  **five-step calibration guide** with *Open Windows HDR Calibration* when it's installed or *Get Windows HDR Calibration* (its
+  Microsoft Store page) when it isn't - nothing is downloaded.
+- status.json: per monitor `iccProfile` (file name) and `sdrNits` (-1 when HDR is off or unknown).
+- Update notices show patch versions in full (v1.4.1 instead of v1.4).
+
 ## What's new in 1.3
 
 - **A cleaner, calmer look matching Hallow Hub**: text tabs along the top (Monitors, Brightness, Game profiles, Layouts,
@@ -157,9 +174,9 @@ mode to Windows' settings.
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Display","version":"1.3","look":"dark"}` |
+| `ping` | `ok {"app":"Display","version":"1.4","look":"dark"}` |
 | `status` | `ok <status.json>` |
-| `open [monitors\|games\|layouts\|night\|settings\|flyout]` | `ok` |
+| `open [monitors\|brightness\|games\|layouts\|night\|hdr\|settings\|flyout]` | `ok` (1.4: `hdr`) |
 | `brightness <monitor\|all> <0-100>` (monitor = number, id or part of its name; fades) | `ok {"set":[{"monitor":1,"brightness":40}],"skipped":[{"monitor":3,"reason":"no brightness control"}]}` |
 | `brightness <monitor\|all> +n\|-n` (1.1: relative, at once - Hub's wheel) | same as above, with each monitor's new level |
 | `preset <name\|next>` / `preset list` / `preset save <name>` (1.1) | `ok {"preset":"Night","set":[...],"skipped":[...]}` / `ok {"presets":[{"id":"day","name":"Day",...}]}` |
@@ -181,7 +198,7 @@ mode to Windows' settings.
   the monitor a duplicate shows), `contrastSupported`, `volume`, `volumeSupported`, `inputSupported`, `input`, `inputs`,
   `colourPresetSupported`; and `fadeMs`, `wheelStep`, `presets`, `lastPreset`, `auto {on, placeSet, level, dayLevel, nightLevel,
   pausedForGame, heldUntil}`, `appRules` (a count). 1.2 adds per monitor `colourTemp` (kelvin; `night` is now true only for the
-  night tint, not for a colour temperature) and `osd`. **No window titles, programs or hashes** (not even the rules' programs).
+  night tint, not for a colour temperature) and `osd`. 1.4 adds per monitor `iccProfile` and `sdrNits`. **No window titles, programs or hashes** (not even the rules' programs).
 - Hub's one tray icon (`tray-host`, `notify Display\t...`), `theme.json` mode + accent (own accent sky blue `#58A6FF`),
   crash reports in `%APPDATA%\HallowDisplay\crashes` (never sent), updates from `Dom428/hallow-display` releases (SHA-256
   checked, asks first; display changes are put back before installing).
@@ -226,6 +243,15 @@ mode to Windows' settings.
   behind its own confirmation) - the screen goes away. Remote never gets window information - there's no command that returns it.
 
 ## Honest limits
+
+- **Colour profiles and the HDR helper (1.4) were not run on a real monitor during development** (the safety rules forbid changing
+  real display settings): the switch / reset / restore logic is tested with a fake colour system, and the Windows calls (per-user
+  `WcsSetDefaultColorProfile` / `WcsSetUsePerUserProfiles` on the monitor's device key, `DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL`,
+  the HDR Calibration app id and `ms-settings:display-hdr`) are written from Windows' documentation - treat them as beta. A switch
+  associates the profile with the monitor for your account; *Go back* restores the default and the per-user switch but leaves that
+  (inactive) association. The list is SDR (ICC) profiles; in HDR Windows uses its advanced-colour profile instead. With night mode
+  or a colour temperature on, Hallow Display keeps laying its ramp on the curve it saved first - switch them off before moving to a
+  calibrated profile. Auto HDR and SDR content brightness stay in Windows' HDR settings (no supported API to change them).
 
 - **Colour temperature (1.2)** has the same limits as night mode: **nothing in HDR** (Windows ignores ramps there), some drivers
   ignore ramps, Windows may allow only part of a strong change (3000 K or 9300 K), and Windows' Night light / f.lux / GPU colour
@@ -291,7 +317,9 @@ duplicate the DisplayPort monitor onto a second physical screen), fake windows a
 mode, HDR state, gamma ramp, brightness, input, volume, power state or window. Tests delete every file they write.
 `tests\NewTests.cs` (1.1) checks fades against the throttle, presets, the sun maths against published tables, the brightness
 schedule, VCP parsing (including the capabilities strings real ZOWIE XL2540K / XL2731 monitors send), per-app rules and clone mode.
-`tests\Tests12.cs` (1.2) checks the colour-temperature maths and ramps (with night mode on top, restore.json first, crash restore,
+`tests\Tests14.cs` (1.4) checks colour profile switches / resets as 15-second tests (restore.json first, Keep, Go back, crash restore,
+refusals, a 1.3 restore.json), SDR content brightness, the HDR and colour-profile pages, status and the update version text - with
+a fake colour system. `tests\Tests12.cs` (1.2) checks the colour-temperature maths and ramps (with night mode on top, restore.json first, crash restore,
 game profiles), the OSD (content, placement, never over a full-screen game) and the new hotkeys / pipe / menu / status - on fake
 monitors only.
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded);

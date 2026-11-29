@@ -20,6 +20,9 @@ namespace HallowDisplay
         [DataMember] public int Width, Height, Hz;   // 0 = mode not touched
         [DataMember] public bool? Hdr;               // null = HDR not touched
         [DataMember] public int Brightness = -1;     // -1 = brightness not touched
+        [DataMember] public bool Icc;                // 1.4: the colour profile was changed - IccPerUser / IccDefault are the "before"
+        [DataMember] public bool IccPerUser;
+        [DataMember] public string IccDefault;
         [OnDeserializing] void D(StreamingContext c) { Brightness = -1; }
         public DisplayMode Mode { get { return Width > 0 ? new DisplayMode(Width, Height, Hz) : null; } }
     }
@@ -109,6 +112,7 @@ namespace HallowDisplay
         readonly IDisplayHardware hw; readonly JournalStore journal;
         public Func<List<Monitor>> Monitors;                  // fresh list (the controller's, with brightness support filled in)
         public Action<Monitor, int> BrightnessWritten;        // keep the slider / throttle in step
+        public IColourSystem Colour;                          // 1.4: colour profiles (a 15-second test like modes and HDR)
         public ProfileEngine(IDisplayHardware hardware, JournalStore j, Func<List<Monitor>> monitors) { hw = hardware; journal = j; Monitors = monitors; }
         public Journal J { get { return journal.Current; } }
         public string ActiveGame { get { return J.Profile != null ? J.Game : null; } }
@@ -223,6 +227,12 @@ namespace HallowDisplay
                 var err = ModeCheck.Change(hw, m, d, persistModes);
                 if (err == null) { res.Done.Add(m.Short + " " + d); m.Mode = d.Copy(); } else res.Problems.Add(err);
             }
+            foreach (var s in states.Where(s => s.Icc))   // 1.4: the colour profile
+            {
+                var m = mon(s); if (m == null) { res.Problems.Add((s.Name ?? "A monitor") + " isn't connected"); continue; }
+                if (Colour != null && Colour.Restore(m, new ColourState { PerUser = s.IccPerUser, UserDefault = s.IccDefault })) res.Done.Add(m.Short + " colour profile");
+                else res.Problems.Add(m.Short + ": colour profile not put back");
+            }
             res.Ok = res.Problems.Count == 0;
             return res;
         }
@@ -265,6 +275,24 @@ namespace HallowDisplay
                 m.HdrOn = hdr.Value; parts.Add("HDR " + (hdr.Value ? "on" : "off"));
             }
             TrialStarted = DateTime.Now; TrialText = m.Short + ": " + string.Join(", ", parts);
+            return null;
+        }
+        // 1.4: a colour profile for a monitor (file = null: reset to Windows' default, i.e. stop using your own profile for it) -
+        // the same 15-second test: the "before" is on disk first, and doing nothing puts it back
+        public string StartColourTrial(Monitor m, string file)
+        {
+            if (J.Trial != null) return "Another change is waiting for Keep or Go back";
+            if (Colour == null || m == null) return "Colour profiles aren't available";
+            if (file != null && !ColourText.ValidFile(file)) return "That isn't a colour profile";
+            var now = Colour.Get(m);
+            if (file == null && !now.PerUser) return m.Short + " already uses " + ColourText.DefaultName;
+            if (file != null && now.PerUser && ColourText.Same(now.UserDefault, file)) return "Nothing to change";
+            J.Trial = new List<SavedState> { new SavedState { MonitorId = m.Id, Name = m.Short, Icc = true, IccPerUser = now.PerUser, IccDefault = now.UserDefault } };
+            if (!journal.Save()) { J.Trial = null; return "Couldn't write the restore file, so nothing was changed"; }
+            var ok = file == null ? Colour.Restore(m, new ColourState { PerUser = false, UserDefault = now.UserDefault }) : Colour.SetProfile(m, file);
+            if (!ok) { J.Trial = null; journal.Save(); return m.Short + ": Windows didn't switch the colour profile"; }
+            TrialStarted = DateTime.Now;
+            TrialText = m.Short + ": colour profile " + ColourText.Pretty(now.InUse) + "  ->  " + (file == null ? ColourText.DefaultName : ColourText.Pretty(file));
             return null;
         }
         // "Keep": the mode is now saved in Windows' settings like Windows' own dialog does

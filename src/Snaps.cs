@@ -25,14 +25,20 @@ namespace HallowDisplay
                 Snap.Save(fl, Path.Combine(dir, "flyout-" + look + ".png"), Flyout.W, 0); fl.Close();
 
                 var mw = new MainWindow(c);
+                var dellMon = c.Mons.First(m => m.Id == "DEL-41A8-93be");
                 foreach (var page in MainWindow.PageIds)
                 {
+                    dellMon.HdrOn = page == "hdr";   // 1.4: the DELL in HDR on the HDR page (its SDR content brightness shows)
                     mw.Go(page);
                     Snap.Save(mw, Path.Combine(dir, "main-" + page + "-" + look + ".png"), 940, 0);
                 }
                 // 1.3: the narrowest the window goes (the name folds away, the tabs must not clip)
                 mw.Go("monitors"); Snap.Save(mw, Path.Combine(dir, "main-narrow-" + look + ".png"), 760, 0);
                 mw.Go("games"); Snap.Save(mw, Path.Combine(dir, "main-games-narrow-" + look + ".png"), 760, 0);
+                // 1.4: colour profiles (Night & colour) and the HDR page, narrow too; HDR Calibration not installed
+                mw.Go("night"); Snap.Save(mw, Path.Combine(dir, "main-night-narrow-" + look + ".png"), 760, 0);
+                dellMon.HdrOn = true; mw.Go("hdr"); Snap.Save(mw, Path.Combine(dir, "main-hdr-narrow-" + look + ".png"), 760, 0);
+                ((FakeColour)c.Colour).CalibrationApp = false; mw.Go("hdr"); Snap.Save(mw, Path.Combine(dir, "main-hdr-no-calibration-" + look + ".png"), 940, 0); ((FakeColour)c.Colour).CalibrationApp = true; dellMon.HdrOn = false;
                 mw.CloseForReal();
 
                 var ed = new ProfileEditor(c, c.S.Profiles["eldenring"], false);
@@ -40,6 +46,9 @@ namespace HallowDisplay
 
                 var dlg = new ConfirmDialog("DELL S2721DGF: 2560 x 1440 @ 165 Hz  ->  1920 x 1080 @ 144 Hz", 12);
                 Snap.Save(dlg, Path.Combine(dir, "confirm-15s-" + look + ".png"), dlg.Width, 0); dlg.Close();
+
+                var dlg2 = new ConfirmDialog("DELL S2721DGF: colour profile S2721DGF calibrated D65 120cd  ->  " + ColourText.DefaultName, 15);
+                Snap.Save(dlg2, Path.Combine(dir, "confirm-icc-" + look + ".png"), dlg2.Width, 0); dlg2.Close();
 
                 var ic = new InputConfirm("ZOWIE XL LCD (left)", "DisplayPort 1", "HDMI 2");
                 Snap.Save(ic, Path.Combine(dir, "input-confirm-" + look + ".png"), ic.Width, 0); ic.Close();

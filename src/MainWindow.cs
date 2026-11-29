@@ -1,5 +1,5 @@
 // Hallow Display - the main window: Monitors (brightness, contrast, resolution / refresh / HDR with the 15-second test),
-// Game profiles, Layouts, Night mode (and Only this screen), Settings (hotkeys, look, about).
+// Game profiles, Layouts, Night mode (and Only this screen; 1.4: colour profiles), HDR (1.4), Settings (hotkeys, look, about).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,8 +17,8 @@ namespace HallowDisplay
     {
         readonly Controller c;
         public string Page = "monitors";
-        static readonly string[] Pages = { "monitors", "brightness", "games", "layouts", "night", "settings" };
-        static readonly string[] PageNames = { "Monitors", "Brightness", "Game profiles", "Layouts", "Night & colour", "Settings" };
+        static readonly string[] Pages = { "monitors", "brightness", "games", "layouts", "night", "hdr", "settings" };
+        static readonly string[] PageNames = { "Monitors", "Brightness", "Game profiles", "Layouts", "Night & colour", "HDR", "Settings" };
         public static string[] PageIds { get { return Pages.ToArray(); } }
         readonly Dictionary<string, Slider> bright = new Dictionary<string, Slider>();
         readonly Dictionary<string, TextBlock> brightVal = new Dictionary<string, TextBlock>();
@@ -146,6 +146,7 @@ namespace HallowDisplay
                 case "games": GamesPage(sp); break;
                 case "layouts": LayoutsPage(sp); break;
                 case "night": NightPage(sp); break;
+                case "hdr": HdrPage(sp); break;
                 case "settings": SettingsPage(sp); break;
                 default: MonitorsPage(sp); break;
             }
@@ -722,6 +723,7 @@ namespace HallowDisplay
             n.Children.Add(Note("Windows limits how far a colour ramp may stray from normal (it depends on the PC). If the full tint is refused, a weaker one is used and shown above. HDR monitors and some graphics drivers ignore colour ramps, and Windows' own Night light or another tint app can fight with this one - use one of them. Ramps are put back when night mode ends, when Hallow Display quits, and after a crash on the next start.", "circle-info", false));
             sp.Children.Add(Ui.Card(n));
             sp.Children.Add(ColourCard());
+            sp.Children.Add(IccCard());
 
             var o2 = new StackPanel();
             o2.Children.Add(Ui.Label("ONLY THIS SCREEN"));
@@ -773,6 +775,109 @@ namespace HallowDisplay
             }
             n.Children.Add(Note("Warm is 5000 K, neutral 6500 K (no change), cool 7500 K; the slider goes from 3000 to 9300 K. Cooler than neutral lowers red and green a little instead of raising blue (a ramp can't go above full). Same limits as night mode: HDR and some drivers ignore ramps, and Windows may only allow part of a strong change.", "circle-info", false));
             return Ui.Card(n);
+        }
+
+        // 1.4: colour profiles (ICC) per monitor - switch or reset, each a 15-second test
+        FrameworkElement IccCard()
+        {
+            var n = new StackPanel();
+            n.Children.Add(Ui.Label("COLOUR PROFILES (ICC)"));
+            n.Children.Add(Ui.Small("The colour profile Windows uses for each monitor: what colour-managed apps (photo editors, browsers) read, and the calibration curve a calibrated profile brings. A switch or a reset changes only your own Windows account's setting and is tried for 15 seconds first - do nothing and it goes back."));
+            if (c.Engine.TrialRunning) n.Children.Add(Note(c.Engine.TrialText + " - waiting for Keep changes or Go back.", "stopwatch", true));
+            List<string> files; try { files = c.Colour.Installed(); } catch { files = new List<string>(); }
+            foreach (var m in c.Mons)
+            {
+                var mm = m; ColourState st; try { st = c.Colour.Get(m); } catch { st = new ColourState(); }
+                var box = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+                var head = new WrapPanel();
+                head.Children.Add(new TextBlock { Text = m.Short, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                head.Children.Add(Chip(st.PerUser ? "YOUR PROFILE" : "WINDOWS' DEFAULT", false));
+                box.Children.Add(head);
+                var inUse = Ui.Small("In use: " + ColourText.Pretty(st.InUse) + (m.HdrOn ? "  ·  HDR is on - Windows uses its HDR (advanced colour) profile while it is" : "")); box.Children.Add(inUse);
+                var row = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+                var cb = new ComboBox { Style = Ui.St("Combo"), Width = 280, Margin = new Thickness(0, 0, 8, 6), ItemsSource = files.Select(ColourText.Pretty).ToList(), ToolTip = "Colour profiles installed in Windows" };
+                var cur = files.FindIndex(f => ColourText.Same(f, st.InUse)); cb.SelectedIndex = cur;
+                var tryIt = Ui.Btn("Try for 15 seconds", "Switch now - it goes back by itself unless you press Keep changes", null); tryIt.Margin = new Thickness(0, 0, 8, 6);
+                Func<bool> differs = () => cb.SelectedIndex >= 0 && !ColourText.Same(files[cb.SelectedIndex], st.InUse);
+                tryIt.IsEnabled = differs() && !c.Engine.TrialRunning;
+                cb.SelectionChanged += (o, e) => tryIt.IsEnabled = differs() && !c.Engine.TrialRunning;
+                tryIt.Click += (o, e) => { if (cb.SelectedIndex < 0) return; var err = c.TryColour(mm, files[cb.SelectedIndex], this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); };
+                var reset = Ui.Ghost("Reset to default", "Stop using your own profile for this monitor - Windows' default comes back (tried for 15 seconds first)", () => { var err = c.TryColour(mm, null, this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); });
+                reset.Margin = new Thickness(0, 0, 0, 6); reset.IsEnabled = st.PerUser && !c.Engine.TrialRunning;
+                row.Children.Add(cb); row.Children.Add(tryIt); row.Children.Add(reset);
+                box.Children.Add(row);
+                n.Children.Add(box);
+            }
+            if (files.Count == 0) n.Children.Add(Ui.Small("Windows' colour folder has no profiles."));
+            var more = new WrapPanel { Margin = new Thickness(-10, 8, 0, 0) };
+            more.Children.Add(Ui.Ghost("Open Windows' Colour Management", "Add, remove or inspect profiles (Windows' own tool)", () => c.OpenColourThing("colour-management")));
+            n.Children.Add(more);
+            n.Children.Add(Note("New profiles come from the monitor maker's driver, a calibration tool, or Windows' Colour Management (above). With night mode or a colour temperature on, Hallow Display keeps laying its ramp on the curve it saved first - switch them off before changing to a calibrated profile, then on again.", "circle-info", false));
+            return Ui.Card(n);
+        }
+
+        // ================================================================ 1.4: HDR - state, SDR content brightness, quick switches, calibration
+        void HdrPage(StackPanel sp)
+        {
+            H1("HDR", "Each monitor's HDR state and how bright Windows makes ordinary (SDR) content in HDR, quick switches that are tried for 15 seconds first, and a short guide to calibrating HDR with Windows' own tool.", sp);
+            if (c.Engine.TrialRunning) { var nb = Note(c.Engine.TrialText + " - waiting for Keep changes or Go back.", "stopwatch", true); nb.Background = Ui.Res("Panel"); nb.Margin = new Thickness(0, 0, 0, 12); sp.Children.Add(nb); }
+            var n = new StackPanel(); n.Children.Add(Ui.Label("MONITORS"));
+            foreach (var m in c.Mons)
+            {
+                var mm = m;
+                var d = new DockPanel { Margin = new Thickness(0, 6, 0, 8) };
+                if (m.HdrSupported)
+                {
+                    var sw = Ui.Switch("HDR", m.HdrOn, on => { var err = c.TryChange(mm, null, on, this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); });
+                    sw.IsEnabled = !c.Engine.TrialRunning; sw.VerticalAlignment = VerticalAlignment.Center; sw.ToolTip = "Switch HDR " + (m.HdrOn ? "off" : "on") + " - tried for 15 seconds first";
+                    DockPanel.SetDock(sw, Dock.Right); d.Children.Add(sw);
+                }
+                var tx = new StackPanel();
+                var head = new WrapPanel();
+                head.Children.Add(new TextBlock { Text = m.Short, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                head.Children.Add(Chip(!m.HdrSupported ? "NO HDR" : m.HdrOn ? "HDR ON" : "HDR OFF", m.HdrOn));
+                tx.Children.Add(head);
+                string line;
+                if (!m.HdrSupported) line = "Windows doesn't offer HDR for this monitor (or over this cable / at this refresh rate).";
+                else if (!m.HdrOn) line = "SDR content brightness applies while HDR is on.";
+                else { var nits = c.SdrFor(m); line = nits < 0 ? "SDR content brightness: Windows didn't say." : "SDR content brightness: " + nits + " nits (Windows' slider at " + ColourText.SdrSliderPercent(nits) + ")"; }
+                tx.Children.Add(Ui.Small(line + "  ·  " + m.Mode + "  ·  " + m.Connection));
+                d.Children.Add(tx);
+                n.Children.Add(d);
+            }
+            var qs = new WrapPanel { Margin = new Thickness(-10, 4, 0, 0) };
+            qs.Children.Add(Ui.Ghost("Windows' HDR settings", "SDR content brightness, HDR video streaming, Auto HDR - Windows' own page", () => c.OpenColourThing("hdr-settings")));
+            n.Children.Add(qs);
+            n.Children.Add(Note("SDR content brightness is shown, not changed: Windows has no supported way for other apps to set it, so use Windows' HDR settings. Game profiles can switch HDR per game (Game profiles page).", "circle-info", false));
+            sp.Children.Add(Ui.Card(n));
+
+            var g = new StackPanel(); g.Children.Add(Ui.Label("CALIBRATE HDR"));
+            g.Children.Add(new TextBlock { Text = "Windows HDR Calibration teaches Windows what your monitor can really show, so HDR games aren't washed out or clipped. It takes about five minutes per monitor.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
+            int i = 1;
+            foreach (var step in ColourText.CalibrationSteps)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+                var num = new TextBlock { Text = (i++) + ".", Width = 22, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Muted") }; DockPanel.SetDock(num, Dock.Left); row.Children.Add(num);
+                row.Children.Add(new TextBlock { Text = step, TextWrapping = TextWrapping.Wrap });
+                g.Children.Add(row);
+            }
+            bool have; try { have = c.Colour.CalibrationAppInstalled(); } catch { have = false; }
+            var br = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            if (have)
+            {
+                var open = new Button { Content = "Open Windows HDR Calibration", Style = Ui.St("Accent"), Padding = new Thickness(16, 8, 16, 8), ToolTip = "Windows' own calibration app" };
+                open.IsEnabled = c.Mons.Any(x => x.HdrOn);
+                open.Click += (o, e) => c.OpenColourThing("calibration");
+                br.Children.Add(open);
+                if (!c.Mons.Any(x => x.HdrOn)) br.Children.Add(new TextBlock { Text = "Turn HDR on for a monitor first.", Foreground = Ui.Res("Muted"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) });
+            }
+            else
+            {
+                br.Children.Add(Ui.Btn("Get Windows HDR Calibration", "Opens its page in the Microsoft Store - a free app from Microsoft", () => c.OpenColourThing("store")));
+                br.Children.Add(new TextBlock { Text = "Not installed - it's a free Microsoft app. Hallow Display only opens its Store page.", Foreground = Ui.Res("Muted"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 380 });
+            }
+            g.Children.Add(br);
+            sp.Children.Add(Ui.Card(g));
         }
 
         // ================================================================ settings
