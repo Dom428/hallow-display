@@ -61,6 +61,10 @@ namespace HallowDisplay
                 if (m.Via != "ddc" || ms > 6000) { if (ms > 6000) { ddcOk = false; o.WriteLine("    (slow answer - no more DDC/CI reads)"); } }
             }
             hw.Dispose();
+            // 1.5: the light sensor (read only: is there one, and what does it read)
+            var ls = new WinRtLightSensor();
+            o.WriteLine();
+            o.WriteLine("Light sensor: " + (ls.Present ? "yes, " + Math.Round(ls.Lux()) + " lux now" : "none (" + ls.Why + ")"));
             o.WriteLine();
             o.WriteLine("Nothing was changed.");
             return 0;

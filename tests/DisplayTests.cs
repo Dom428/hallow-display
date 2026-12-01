@@ -40,6 +40,7 @@ namespace HallowDisplay.Tests
                 More.All(Ok);
                 More12.All(Ok);   // tests\Tests12.cs (1.2)
                 More14.All(Ok);   // tests\Tests14.cs (1.4)
+                More15.All(Ok);   // tests\Tests15.cs (1.5)
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Cleanup();

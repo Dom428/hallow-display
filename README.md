@@ -5,6 +5,31 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.5
+
+- **Colour temperature follows the sun** (Night & colour page, *off by default*): warm in the evening, each monitor's **own**
+  colour temperature by day (neutral unless you set one), gliding around sunset and sunrise with the place and glide from
+  Brightness > Follow the sun. Evening colour 3000-6500 K (default 4500 K), never cooler than a monitor's own. It uses the same
+  ramp as night mode (restore.json first, night tint on top, put back on quit / after a crash) and, like the brightness
+  schedule, **holds still while a game runs** (and while a game profile is on) and catches up afterwards. A game profile's
+  colour still wins. Pipe `tempsun on|off` / `tempsun`; Hub menu id `tempsun`.
+- **Fade the night tint and colour temperature** (Night & colour > Fade: off, 1, 3, 10, 30 s or 1 minute; default off = one
+  step as before): each step is a full ramp on top of the monitor's own, ~16 a second. **Within Windows' gamma limits**: if
+  Windows refuses a step on the way, the fade stops and the end is laid in one step with the usual weaker-tint fallback; later
+  fades on that monitor never try past a ramp Windows already refused (forgotten after a display change). A fade turned around
+  half way glides back from where it is; a 30-second re-lay doesn't cut a fade short; quit / update / crash never fade (every
+  ramp goes back at once; restore.json is kept until a fade back has finished).
+- **Sun curve per monitor** (Brightness page, *Sun curve per monitor*): move a monitor's curve up or down (-40 to +40 %, both
+  ends) or give it **its own day and night levels**. Duplicated screens have their own row. The pause during games, the 5 %-a-
+  minute catch-up and the hold after a change by hand work per monitor.
+- **Light sensor** (Brightness page, only shown working on PCs that have one): *Follow the room's light instead of the sun* -
+  Windows' `Windows.Devices.Sensors.LightSensor`, reached from .NET 4.8's own WinRT support by reflection (no package, no extra
+  reference). Read every 5 s only while it's switched on, smoothed, on a log scale (dark room = night level, ~400 lux and more =
+  day level), changes under 3 % ignored, 5 % per step; same per-monitor curves; paused during games; a change by hand holds it
+  half an hour. No sensor (or no reading): the sun is used. `--probe` reports the sensor (read only).
+- status.json: per monitor `sunLevel`, `sunCurve`; `auto.source` (`sun` / `sensor`), `auto.sensorOn`, `auto.sensor`, `auto.lux`;
+  `tempSun {on, active, eveningKelvin, pausedForGame}`; `tintFadeS`.
+
 ## What's new in 1.4
 
 - **Colour profiles (ICC)** (Night & colour page): each monitor's colour profile in use (yours, or Windows' default), every
@@ -174,7 +199,7 @@ mode to Windows' settings.
 
 | Command | Reply |
 |---|---|
-| `ping` | `ok {"app":"Display","version":"1.4","look":"dark"}` |
+| `ping` | `ok {"app":"Display","version":"1.5","look":"dark"}` |
 | `status` | `ok <status.json>` |
 | `open [monitors\|brightness\|games\|layouts\|night\|hdr\|settings\|flyout]` | `ok` (1.4: `hdr`) |
 | `brightness <monitor\|all> <0-100>` (monitor = number, id or part of its name; fades) | `ok {"set":[{"monitor":1,"brightness":40}],"skipped":[{"monitor":3,"reason":"no brightness control"}]}` |
@@ -187,8 +212,9 @@ mode to Windows' settings.
 | `profile apply [<game>]` / `profile restore` | `ok {"active":"ELDEN RING","problems":null}` / `ok {"restored":true,...}` |
 | `layout save [<name>]` / `layout restore [<name>]` | `ok {"saved":12,"name":null}` / `ok {"moved":9,"skipped":2,"alreadyThere":4,"notOpen":1}` |
 | `night on\|off` | `ok {"night":true}` |
+| `tempsun on\|off` / `tempsun` (1.5: colour temperature follows the sun) | `ok {"tempSun":true,"active":true,"eveningKelvin":4500,"text":"Now 4500 K - London, UK: ...","temp":[{"monitor":1,"kelvin":4500},...]}` - `on` without a place: an error that says why |
 | `temp <monitor\|all> <warm\|neutral\|cool\|3000-9300>` / `temp` (1.2) | `ok {"set":[{"monitor":1,"kelvin":5000}]}` / `ok {"temp":[{"monitor":1,"kelvin":6500},...]}` |
-| `menu` / `invoke <id>` | Hub's tray menu: `flyout`, `up`, `down`, `night`, `only`, `layout-save`, `layout-restore`, `profile-restore`, `settings`; 1.1: `preset-<id>` (`preset-day`, `preset-night`, `preset-movie`, `preset-custom1` ...), `preset-next`, `auto`, `layout:<name>`, `rules-apply`, and (not in the menu) `wheel-up` / `wheel-down`; 1.2: `temp-warm`, `temp-neutral`, `temp-cool`, and (not in the menu) `screens-back` |
+| `menu` / `invoke <id>` | Hub's tray menu: `flyout`, `up`, `down`, `night`, `only`, `layout-save`, `layout-restore`, `profile-restore`, `settings`; 1.1: `preset-<id>` (`preset-day`, `preset-night`, `preset-movie`, `preset-custom1` ...), `preset-next`, `auto`, `layout:<name>`, `rules-apply`, and (not in the menu) `wheel-up` / `wheel-down`; 1.2: `temp-warm`, `temp-neutral`, `temp-cool`, and (not in the menu) `screens-back`; 1.5: `tempsun` |
 | `quit` | `ok`, then every display change is put back and it exits |
 
 - **status.json** (`%APPDATA%\HallowDisplay`): `monitors` (index, id, name, connection, primary, width, height, refresh, hdr,
@@ -198,7 +224,8 @@ mode to Windows' settings.
   the monitor a duplicate shows), `contrastSupported`, `volume`, `volumeSupported`, `inputSupported`, `input`, `inputs`,
   `colourPresetSupported`; and `fadeMs`, `wheelStep`, `presets`, `lastPreset`, `auto {on, placeSet, level, dayLevel, nightLevel,
   pausedForGame, heldUntil}`, `appRules` (a count). 1.2 adds per monitor `colourTemp` (kelvin; `night` is now true only for the
-  night tint, not for a colour temperature) and `osd`. 1.4 adds per monitor `iccProfile` and `sdrNits`. **No window titles, programs or hashes** (not even the rules' programs).
+  night tint, not for a colour temperature) and `osd`. 1.4 adds per monitor `iccProfile` and `sdrNits`. 1.5 adds per monitor `sunLevel` and `sunCurve`, in `auto` `source`, `sensorOn`, `sensor`
+  and `lux`, and `tempSun {on, active, eveningKelvin, pausedForGame}`, `tintFadeS`. **No window titles, programs or hashes** (not even the rules' programs).
 - Hub's one tray icon (`tray-host`, `notify Display\t...`), `theme.json` mode + accent (own accent sky blue `#58A6FF`),
   crash reports in `%APPDATA%\HallowDisplay\crashes` (never sent), updates from `Dom428/hallow-display` releases (SHA-256
   checked, asks first; display changes are put back before installing).
@@ -244,6 +271,14 @@ mode to Windows' settings.
 
 ## Honest limits
 
+- **1.5 on real hardware**: the light sensor was **not tried on a PC that has one** (the development PC is a desktop; the tests use
+  a fake sensor and never ask Windows' real one) - the reflection path (`Windows.Devices.Sensors.LightSensor, Windows,
+  ContentType=WindowsRuntime`, `GetDefault()`, `GetCurrentReading().IlluminanceInLux`) is from Windows' documentation and was only
+  checked to resolve on .NET 4.8; treat it as beta. Fades and colour-follows-the-sun were tested on fake gamma ramps with a fake
+  "Windows limit", not on real monitors: how smooth a fade looks depends on the driver (each step is a `SetDeviceGammaRamp`;
+  some drivers flicker or ignore ramps). The sun / sensor curves move brightness in the same 150 ms-throttled DDC/CI steps as before.
+  Colour follows the sun uses one place for every monitor; there's no per-monitor evening colour.
+
 - **Colour profiles and the HDR helper (1.4) were not run on a real monitor during development** (the safety rules forbid changing
   real display settings): the switch / reset / restore logic is tested with a fake colour system, and the Windows calls (per-user
   `WcsSetDefaultColorProfile` / `WcsSetUsePerUserProfiles` on the monitor's device key, `DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL`,
@@ -277,7 +312,7 @@ mode to Windows' settings.
   change may reset the monitor's own brightness / contrast (Hallow Display reads them again on "Check again").
 - **Follow the sun** (1.1): the built-in list has 131 cities - for anywhere else type coordinates. Times are computed for
   this PC's time zone (a city in another time zone gives that place's sun at this PC's clock). Accuracy is about a minute.
-  Every monitor gets the same level; per-monitor curves aren't there yet.
+  1.5 adds a curve per monitor (an offset or its own levels).
 - **Per-app rules** (1.1) are applied once per window, ~1.5-3.5 s after it appears (rules are checked every 2 s, only while
   any rule is on). An app that repositions itself later wins; UWP / packaged apps may ignore placement (as for layouts).
 - **Caps cache** (1.1): the first 1.1 start asks each DDC/CI monitor for its capabilities once more (1.0's cache didn't keep the
@@ -319,7 +354,9 @@ mode, HDR state, gamma ramp, brightness, input, volume, power state or window. T
 schedule, VCP parsing (including the capabilities strings real ZOWIE XL2540K / XL2731 monitors send), per-app rules and clone mode.
 `tests\Tests14.cs` (1.4) checks colour profile switches / resets as 15-second tests (restore.json first, Keep, Go back, crash restore,
 refusals, a 1.3 restore.json), SDR content brightness, the HDR and colour-profile pages, status and the update version text - with
-a fake colour system. `tests\Tests12.cs` (1.2) checks the colour-temperature maths and ramps (with night mode on top, restore.json first, crash restore,
+a fake colour system. `tests\Tests15.cs` (1.5) checks per-monitor sun curves, the light-sensor maths and behaviour (a fake sensor), colour that follows
+the sun (off by default, restore.json first, held during games), ramp fades (steps, a step Windows refuses, the clamp, quit during a
+fade) and older settings files. `tests\Tests12.cs` (1.2) checks the colour-temperature maths and ramps (with night mode on top, restore.json first, crash restore,
 game profiles), the OSD (content, placement, never over a full-screen game) and the new hotkeys / pipe / menu / status - on fake
 monitors only.
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded);

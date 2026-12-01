@@ -118,7 +118,8 @@ namespace HallowDisplay
             if (c.Engine.TrialRunning) parts.Add(c.Engine.TrialText);
             if (c.Engine.ActiveGame != null) parts.Add(c.Engine.ActiveName + " profile on");
             if (c.NightWanted) parts.Add("Night mode on, " + c.S.NightKelvin + " K");
-            if (c.S.AutoBrightness) parts.Add("Follows the sun");
+            if (c.S.AutoBrightness) parts.Add(c.AutoSource == "sensor" ? "Follows the room's light" : "Follows the sun");
+            if (c.SunTempActive) parts.Add("Colour follows the sun");   // 1.5
             if (c.OnlyOn) parts.Add("Only one screen on");
             var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (parts.Count > 0)
@@ -432,13 +433,70 @@ namespace HallowDisplay
             tr.Children.Add(tc); ac.Children.Add(tr);
             var today = c.SunToday;
             if (today != null) ac.Children.Add(Curve(today));
+            // 1.5: the light sensor, on PCs that have one
+            var sensorRow = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            if (c.SensorHere)
+            {
+                sensorRow.Children.Add(Ui.Switch("Follow the room's light (this PC's light sensor) instead of the sun", s.AmbientOn, v => { s.AmbientOn = v; s.Save(); c.LuxNow = -1; c.AmbientTick(); c.ResumeAuto(); Refresh(); }));
+                if (s.AmbientOn) sensorRow.Children.Add(Ui.Small(c.LuxNow >= 0 ? "Light sensor now: " + (int)Math.Round(c.LuxNow) + " lux (dark room 0, bright office 400 and more = the day level)" : "Reading the light sensor every 5 seconds while brightness follows the sun."));
+            }
+            else sensorRow.Children.Add(Ui.Small("No light sensor here (" + (c.Light == null ? "not used in test mode" : (c.Light.Why ?? "none found")) + ") - the sun times are used."));
+            ac.Children.Add(sensorRow);
             var state = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
             if (s.AutoBrightness && c.AutoHoldUntil.HasValue) { var rb = Ui.Btn("Follow the sun again now", "Stop holding the level you set by hand", () => { c.ResumeAuto(); Refresh(); }); rb.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(rb, Dock.Right); state.Children.Add(rb); }
             state.Children.Add(new TextBlock { Text = c.AutoText(), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
             ac.Children.Add(state);
-            ac.Children.Add(Note("Every monitor goes to the same level. It pauses while a game runs (a game profile's brightness wins) and catches up slowly afterwards, 5 % a minute; a change by hand holds it until the next glide. Sunrise and sunset are worked out on this PC from the built-in city list or your coordinates - nothing goes online - and shown in this PC's time zone.", "circle-info", false));
+            ac.Children.Add(Note("Each monitor follows its own curve (below). It pauses while a game runs (a game profile's brightness wins) and catches up slowly afterwards, 5 % a minute; a change by hand holds it until the next glide (half an hour with the light sensor). Sunrise and sunset are worked out on this PC from the built-in city list or your coordinates - nothing goes online - and shown in this PC's time zone.", "circle-info", false));
             sp.Children.Add(Ui.Card(ac));
+            sp.Children.Add(CurvesCard());
         }
+
+        // 1.5: per-monitor sun curves - an offset on the shared day / night levels, or a monitor's own pair
+        FrameworkElement CurvesCard()
+        {
+            var s = c.S; var n = new StackPanel();
+            n.Children.Add(Ui.Label("SUN CURVE PER MONITOR"));
+            n.Children.Add(Ui.Small("A bright monitor can sit a little lower than the laptop panel, a TV its own way: move a monitor's curve up or down, or give it its own day and night levels."));
+            var list = c.Physical.Where(m => m.CanBrightness).ToList();
+            if (list.Count == 0) n.Children.Add(Ui.Small("No monitor here lets Hallow Display change its brightness."));
+            foreach (var m in list)
+            {
+                var mm = m; var cur = c.CurveFor(m) ?? new SunCurve();
+                var g = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+                name.Children.Add(new TextBlock { Text = m.Short, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                var lv = s.AutoBrightness ? c.LevelFor(m) : -1;
+                name.Children.Add(new TextBlock { Text = "day " + MonitorCurves.Day(cur, s.DayLevel) + "%, night " + MonitorCurves.Night(cur, s.NightLevel) + "%", FontSize = 11, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = lv >= 0 ? "Now " + lv + "%" : null });
+                Put(g, name, 0);
+                var val = new TextBlock { Text = cur.Own ? "own" : OffsetText(cur.Offset), FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                var sl = new Slider { Style = Ui.St("HFader"), Minimum = -40, Maximum = 40, Value = cur.Offset, TickFrequency = 5, IsSnapToTickEnabled = true, Foreground = Accent.FillBrush, VerticalAlignment = VerticalAlignment.Center,
+                    Visibility = cur.Own ? Visibility.Hidden : Visibility.Visible, ToolTip = "Up or down from the shared day and night levels" };
+                System.Windows.Automation.AutomationProperties.SetName(sl, m.Short + " sun curve offset");
+                var apply = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                apply.Tick += (o, e) => { apply.Stop(); c.SetCurve(mm, new SunCurve { Offset = (int)sl.Value }); Refresh(); };
+                sl.ValueChanged += (o, e) => { val.Text = OffsetText((int)sl.Value); apply.Stop(); apply.Start(); };
+                Put(g, sl, 1); Put(g, val, 2);
+                var own = new ToggleButton { Content = "Own levels", Style = Ui.St("Pill"), IsChecked = cur.Own, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Its own day and night levels instead of an offset" };
+                own.Click += (o, e) => { c.SetCurve(mm, own.IsChecked == true ? new SunCurve { Day = MonitorCurves.Day(cur, s.DayLevel), Night = MonitorCurves.Night(cur, s.NightLevel) } : null); Refresh(); };
+                Put(g, own, 3);
+                n.Children.Add(g);
+                if (cur.Own)
+                {
+                    var box = new StackPanel { Margin = new Thickness(180, 0, 0, 0) };
+                    var oapply = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                    oapply.Tick += (o, e) => { oapply.Stop(); c.SetCurve(mm, cur); };
+                    box.Children.Add(LevelRow("Day", cur.Day, v => { cur.Day = v; oapply.Stop(); oapply.Start(); }));
+                    box.Children.Add(LevelRow("Night", cur.Night, v => { cur.Night = v; oapply.Stop(); oapply.Start(); }));
+                    n.Children.Add(box);
+                }
+            }
+            n.Children.Add(Note("The offset moves both ends (a monitor at -10 goes from 70 % by day to 20 % at night when the levels above are 80 / 30). Own levels replace them for that monitor. Duplicated screens have their own row; the light sensor uses the same curves.", "circle-info", false));
+            return Ui.Card(n);
+        }
+        static string OffsetText(int v) { return v == 0 ? "same" : (v > 0 ? "+" : "") + v + "%"; }
         static string FadeText(int ms) { return ms <= 0 ? "off" : (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"; }
         FrameworkElement LevelRow(string label, int value, Action<int> changed)
         {
@@ -708,6 +766,15 @@ namespace HallowDisplay
             apply.Tick += (o, e) => { apply.Stop(); s.Save(); c.ApplyNight(true); };
             warm.ValueChanged += (o, e) => { s.NightKelvin = (int)Math.Round((NightMath.Neutral - warm.Value * (NightMath.Neutral - NightMath.Warmest) / 100.0) / 50.0) * 50; kv.Text = s.NightKelvin + " K"; apply.Stop(); apply.Start(); };
             Put(wr, warm, 1); Put(wr, kv, 2); n.Children.Add(wr);
+            // 1.5: fade the tint and colour temperature instead of one step
+            var fr = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            fr.Children.Add(new TextBlock { Text = "Fade", Width = 100, VerticalAlignment = VerticalAlignment.Center });
+            var fcb = new ComboBox { Style = Ui.St("Combo"), Width = 170, ItemsSource = TintFade.Choices.Select(TintFade.Text).ToList(), SelectedIndex = Math.Max(0, Array.IndexOf(TintFade.Choices, s.TintFadeSec)), ToolTip = "How long night mode and colour changes take to glide in" };
+            System.Windows.Automation.AutomationProperties.SetName(fcb, "Fade");
+            fcb.SelectionChanged += (o, e) => { s.TintFadeSec = TintFade.Choices[Math.Max(0, fcb.SelectedIndex)]; s.Save(); c.WriteStatus(false); };
+            fr.Children.Add(fcb);
+            var fnote = new TextBlock { Text = "night mode and colour changes glide in" + (c.TintRefusals > 0 ? " - Windows stopped a fade " + c.TintRefusals + "x, so it ended in one step" : ""), FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 360 };
+            fr.Children.Add(fnote); n.Children.Add(fr);
             n.Children.Add(new TextBlock { Text = "Monitors", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 2) });
             foreach (var m in c.Mons)
             {
@@ -722,6 +789,7 @@ namespace HallowDisplay
             }
             n.Children.Add(Note("Windows limits how far a colour ramp may stray from normal (it depends on the PC). If the full tint is refused, a weaker one is used and shown above. HDR monitors and some graphics drivers ignore colour ramps, and Windows' own Night light or another tint app can fight with this one - use one of them. Ramps are put back when night mode ends, when Hallow Display quits, and after a crash on the next start.", "circle-info", false));
             sp.Children.Add(Ui.Card(n));
+            sp.Children.Add(SunColourCard());
             sp.Children.Add(ColourCard());
             sp.Children.Add(IccCard());
 
@@ -736,6 +804,28 @@ namespace HallowDisplay
             else foreach (var m in c.Mons) { var mm = m; var b = Ui.Btn("Only this screen", "Keep " + m.Short + " on, black out the others", () => { var e = c.OnlyThis(mm); if (e != null) MessageBox.Show(this, e, "Hallow Display"); Refresh(); }); b.Content = "Only " + m.Short; b.Margin = new Thickness(0, 0, 8, 8); br.Children.Add(b); }
             o2.Children.Add(br);
             sp.Children.Add(Ui.Card(o2));
+        }
+
+        // 1.5: colour temperature that follows the sun - warm in the evening, each monitor's own colour by day
+        FrameworkElement SunColourCard()
+        {
+            var s = c.S; var n = new StackPanel();
+            n.Children.Add(Ui.Label("COLOUR FOLLOWS THE SUN"));
+            n.Children.Add(Ui.Switch("Warm in the evening, each monitor's own colour by day", s.TempFollowsSun, v => { c.SetTempFollowsSun(v); Refresh(); }));
+            var er = Row2(100); er.Margin = new Thickness(0, 10, 0, 0);
+            Put(er, new TextBlock { Text = "Evening", VerticalAlignment = VerticalAlignment.Center }, 0);
+            var ev = new TextBlock { Text = s.TempEvening + " K", FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            var es = new Slider { Style = Ui.St("HFader"), Minimum = ColourTemp.Min, Maximum = ColourTemp.Neutral, Value = s.TempEvening, SmallChange = 50, LargeChange = 500, Foreground = Pal.B("#FFB060"), VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(es, "Evening colour temperature");
+            var apply = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            apply.Tick += (o, e) => { apply.Stop(); s.Save(); c.UpdateSunTemp(true); };
+            es.ValueChanged += (o, e) => { s.TempEvening = Math.Min(ColourTemp.Neutral, ColourTemp.Clamp((int)es.Value)); ev.Text = s.TempEvening + " K"; apply.Stop(); apply.Start(); };
+            Put(er, es, 1); Put(er, ev, 2); n.Children.Add(er);
+            var st = new TextBlock { Text = c.SunTempText(), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) };
+            if (s.TempFollowsSun && c.SunPlace == null) st.Foreground = Pal.B("#FFB060");
+            n.Children.Add(st);
+            n.Children.Add(Note("Uses the place and glide from Brightness > Follow the sun (" + (c.SunPlace != null ? c.SunPlace.Name : "not set yet") + "). By day each monitor keeps its own colour temperature (below); after sunset it glides to the evening colour - never cooler than the monitor's own. While a game runs the colour stays where it is, and it catches up afterwards. Night mode's tint still goes on top. Off by default.", "circle-info", false));
+            return Ui.Card(n);
         }
 
         // 1.2: colour temperature per monitor - warm / neutral / cool or your own kelvin, under the night tint

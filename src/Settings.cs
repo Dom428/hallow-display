@@ -86,8 +86,14 @@ namespace HallowDisplay
         // ---- 1.2: colour temperature per monitor (gamma ramp, under the night tint) and the brightness OSD
         [DataMember] public Dictionary<string, int> ColourTemp;  // monitor id -> kelvin (missing / 6500 = neutral)
         [DataMember] public bool Osd = true;                     // a small brightness indicator near the tray (never over a full-screen game)
+        // ---- 1.5: per-monitor sun curves, the light sensor, colour temperature that follows the sun, fading ramps
+        [DataMember] public Dictionary<string, SunCurve> SunCurves;   // monitor id -> an offset or its own day / night levels (missing = the levels above)
+        [DataMember] public bool AmbientOn;                      // follow the laptop's light sensor (when it has one) instead of the sun
+        [DataMember] public bool TempFollowsSun;                 // warm in the evening, each monitor's own colour by day (off by default)
+        [DataMember] public int TempEvening = 4500;              // kelvin at night when the colour follows the sun
+        [DataMember] public int TintFadeSec;                     // night tint / colour temperature changes glide over this many seconds (0 = one step)
         // ---- only this screen
-        [DataMember] public bool OnlyUsesDdc;                    // off = black overlays (default, reliable); on = DDC standby where the monitor says it can
+        [DataMember] public bool OnlyUsesDdc;                   // off = black overlays (default, reliable); on = DDC standby where the monitor says it can
         // ---- family
         [DataMember] public bool UseHallowIcon = true;
         [DataMember] public bool UseHallowAccent = true;
@@ -97,7 +103,7 @@ namespace HallowDisplay
         [DataMember] public bool TrayHintShown;
 
         [OnDeserializing] void Defaults(StreamingContext c) { Step = 10; WheelOnIcon = true; ProfilesOn = true; AutoLayouts = true; NightFrom = "21:00"; NightTo = "07:00"; NightKelvin = 3400; UseHallowIcon = true; UseHallowAccent = true; Look = HallowDisplay.Look.Follow;
-            FadeMs = 400; SunPlace = ""; DayLevel = 80; NightLevel = 30; SunTransition = 60; AppRulesOn = true; Osd = true; }
+            FadeMs = 400; SunPlace = ""; DayLevel = 80; NightLevel = 30; SunTransition = 60; AppRulesOn = true; Osd = true; TempEvening = 4500; }
 
         public void Fix()
         {
@@ -118,6 +124,9 @@ namespace HallowDisplay
             DayLevel = Math.Max(0, Math.Min(100, DayLevel)); NightLevel = Math.Max(0, Math.Min(100, NightLevel));
             if (SunTransition < 10 || SunTransition > 180) SunTransition = 60;
             if (NightKelvin < NightMath.Warmest || NightKelvin > NightMath.Neutral) NightKelvin = 3400;
+            SunCurves = MonitorCurves.Fix(SunCurves);
+            TempEvening = TempEvening <= 0 ? 4500 : Math.Min(HallowDisplay.ColourTemp.Neutral, HallowDisplay.ColourTemp.Clamp(TempEvening));
+            TintFadeSec = TintFade.Clamp(TintFadeSec);
             if (NightMath.Minutes(NightFrom) < 0) NightFrom = "21:00";
             if (NightMath.Minutes(NightTo) < 0) NightTo = "07:00";
             foreach (var k in Profiles.Keys.ToList()) { var p = Profiles[k]; if (p == null) { Profiles.Remove(k); continue; } p.Key = k; if (p.Monitors == null) p.Monitors = new List<MonitorSetting>(); if (string.IsNullOrEmpty(p.Name)) p.Name = GameWatcher.PrettyName(k); foreach (var ms in p.Monitors) if (ms != null && ms.Kelvin != 0) ms.Kelvin = HallowDisplay.ColourTemp.Clamp(ms.Kelvin); }

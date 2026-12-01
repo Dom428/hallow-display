@@ -37,6 +37,8 @@ namespace HallowDisplay
                 mw.Go("games"); Snap.Save(mw, Path.Combine(dir, "main-games-narrow-" + look + ".png"), 760, 0);
                 // 1.4: colour profiles (Night & colour) and the HDR page, narrow too; HDR Calibration not installed
                 mw.Go("night"); Snap.Save(mw, Path.Combine(dir, "main-night-narrow-" + look + ".png"), 760, 0);
+                // 1.5: per-monitor sun curves and the light sensor (Brightness), colour follows the sun and the fade (Night & colour), narrow too
+                mw.Go("brightness"); Snap.Save(mw, Path.Combine(dir, "main-brightness-narrow-" + look + ".png"), 760, 0);
                 dellMon.HdrOn = true; mw.Go("hdr"); Snap.Save(mw, Path.Combine(dir, "main-hdr-narrow-" + look + ".png"), 760, 0);
                 ((FakeColour)c.Colour).CalibrationApp = false; mw.Go("hdr"); Snap.Save(mw, Path.Combine(dir, "main-hdr-no-calibration-" + look + ".png"), 940, 0); ((FakeColour)c.Colour).CalibrationApp = true; dellMon.HdrOn = false;
                 mw.CloseForReal();
@@ -104,6 +106,10 @@ namespace HallowDisplay
             c.S.Presets.Add(new BrightnessPreset { Id = "custom1", Name = "Streaming", Level = 70, Monitors = new Dictionary<string, int> { { dell, 75 }, { lap, 60 } } });
             c.S.LastPreset = "night"; c.S.Keys["preset-next"] = "Ctrl+Alt+Shift+P";
             c.S.AutoBrightness = true; c.S.SunPlace = "Amsterdam"; c.S.DayLevel = 80; c.S.NightLevel = 30; c.S.SunTransition = 60;
+            // 1.5: a made-up light sensor (not used - the sun is), per-monitor curves, colour follows the sun, a 3-second fade
+            c.Light = new FakeLightSensor { Value = 180 };
+            c.S.SunCurves[lap] = new SunCurve { Offset = -10 }; c.S.SunCurves["BNQ-7F8F-21aa"] = new SunCurve { Day = 90, Night = 45 };
+            c.S.TempFollowsSun = true; c.S.TempEvening = 4500; c.S.TintFadeSec = 3;
             c.AutoTick(true);
             c.S.AppRules.Add(new AppRule { Process = "discord", MonitorId = dell, MonitorName = "DELL S2721DGF", Place = "left" });
             c.S.AppRules.Add(new AppRule { Process = "spotify", MonitorId = tv, MonitorName = "LG TV SSCR2", Place = "keep", On = false });

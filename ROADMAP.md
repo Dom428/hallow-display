@@ -9,15 +9,14 @@
 | **1.2** | Brightness OSD near the tray on the main monitor (hotkeys, wheel, Hub's wheel, presets; one bar or a row per monitor; never over a full-screen game; no focus, click-through; can be turned off). Colour temperature per monitor (warm / neutral / cool / 3000-9300 K) on the gamma ramp under the night tint - restore.json first, weaker ramp when Windows refuses, back on quit / after a crash; tray submenu, hotkey, pipe `temp`, Hub ids `temp-*`. Game profiles set colour temperature too. Hotkeys: Only this screen follows the pointer, All screens back, Save this window layout, colour cycling, "Suggest free keys" button |
 | **1.3** | A cleaner, calmer look matching Hallow Hub: text tabs with the accent underline, Settings and a More menu on the right, a slim status line, the monitors drawn as Windows arranges them (click one for its settings), borderless cards, quiet buttons and chips, muted section labels, slim scroll bars, a calmer notice; light and dark, works at the minimum width |
 | **1.4** | Colour profiles (ICC) per monitor on Night & colour: in use / yours or Windows' default, every installed profile, switch and Reset to default - per-user only, each a 15-second test journalled in restore.json (crash-safe). HDR page (`open hdr`): HDR state, SDR content brightness (read only), HDR switch with the 15-second test, Windows' HDR settings, a calibration guide opening Windows HDR Calibration (or its Store page). status `iccProfile` / `sdrNits`. Update texts show patch versions (`Updater.Show`) |
+| **1.5** | Colour temperature follows the sun (off by default; warm in the evening, each monitor's own colour by day; held during games). Night tint / colour temperature fades (off, 1 s - 1 min; a step Windows refuses ends the fade in one step, never past a known-refused ramp; quit never fades). Sun curve per monitor (offset or own day / night levels). Light sensor (WinRT `LightSensor` by reflection, read only while on; falls back to the sun). Pipe `tempsun`, Hub id `tempsun`, new status fields |
 
 ## Ideas
 
 | Idea | Notes |
 |---|---|
-| Per-monitor sun curves | 1.1 sets every monitor to the same level; an offset or own day / night levels per monitor |
-| Ambient light sensor | Windows' sensor API on laptops that have one; external monitors follow the panel |
-| Fade the night tint | The night tint (and 1.2's colour temperature) switch in one step; a ramp fade needs care with Windows' gamma limits |
-| Colour temperature follows the sun | Warm in the evening, neutral by day - 1.2 has the manual setting and night mode's schedule |
+| Try 1.5's light sensor and fades on real hardware | A laptop with a sensor (`--probe` reports it, read only); how smooth a ramp fade looks on a few drivers |
+| Per-monitor evening colour | 1.5's colour-follows-the-sun has one evening colour for every monitor |
 | More VCP controls | Sharpness (0x87), black equalizer / low blue light (vendor codes, e.g. BenQ's) - only where listed, needs per-vendor names |
 | Input switching from the flyout / hotkey | 1.1 has it on the Monitors page and the pipe; a hotkey would need its own confirmation |
 | Per-app rules for apps not running yet | 1.1 picks from programs with a window open; typing an exe name |

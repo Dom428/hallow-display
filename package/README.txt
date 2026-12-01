@@ -1,9 +1,17 @@
-HALLOW DISPLAY 1.4 - monitors done right on Windows 11
+HALLOW DISPLAY 1.5 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.5
+- Colour follows the sun (Night & colour page, off until you switch it on): warm in the evening, each monitor's own colour
+  by day, using the place you typed for Follow the sun. While a game runs the colour stays where it is.
+- Fade (Night & colour page): night mode and colour changes can glide in over 1 second to 1 minute instead of one step.
+  If Windows refuses a step on the way, it simply finishes in one step.
+- A sun curve per monitor (Brightness page): move a monitor's curve up or down, or give it its own day and night levels.
+- Light sensor: on a laptop that has one, brightness can follow the room's light instead of the sun (Brightness page).
 
 NEW IN 1.4
 - Colour profiles (Night & colour page): see which colour profile (ICC) each monitor uses, switch to another installed one, or

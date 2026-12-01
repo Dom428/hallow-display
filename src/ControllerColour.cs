@@ -28,14 +28,15 @@ namespace HallowDisplay
         public int TempFor(Monitor m)
         {
             if (rampsOff || m == null) return ColourTemp.Neutral;
-            var p = ProfileTemp(m); return p > 0 ? p : OwnTemp(m);
+            var p = ProfileTemp(m); if (p > 0) return p;
+            var s = SunTempOf(m); return s > 0 ? s : OwnTemp(m);   // 1.5: following the sun, the monitor's own colour is its day colour
         }
         public void SetTemp(Monitor m, int kelvin)
         {
             if (m == null) return;
             var k = ColourTemp.Clamp(kelvin);
             if (k == ColourTemp.Neutral) S.ColourTemp.Remove(m.Id); else S.ColourTemp[m.Id] = k;
-            S.Save(); ApplyNight(false); RefreshViews(); WriteStatus(false);
+            S.Save(); UpdateSunTemp(true); ApplyNight(false); RefreshViews(); WriteStatus(false);
         }
         // warm -> neutral -> cool -> warm for one monitor (a custom value goes to neutral)
         public string CycleTemp(Monitor m)
