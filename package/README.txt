@@ -1,9 +1,14 @@
-HALLOW DISPLAY 1.5 - monitors done right on Windows 11
+HALLOW DISPLAY 1.5.1 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.5.1
+- Hallow's own dialogs instead of Windows' plain message boxes: deleting a game profile, the update prompt and error
+  messages appear as a card over the dimmed window, light and dark, with verb buttons ("Delete profile" / "Keep it").
+  Deleting is red and the safe choice is focused; Esc cancels. Same questions, same answers.
 
 NEW IN 1.5
 - Colour follows the sun (Night & colour page, off until you switch it on): warm in the evening, each monitor's own colour

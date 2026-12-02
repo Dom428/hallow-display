@@ -236,7 +236,7 @@ namespace HallowDisplay.Tests
             c.S.SunPlace = ""; c.SetTempFollowsSun(false);
             Ok(Call(c, "tempsun on").Contains("city") && Call(c, "invoke tempsun").StartsWith("error"), "no place: tempsun on says why");
             var st = c.StatusJson();
-            Ok(st.Contains("\"tintFadeS\":0") && st.Contains("\"sensorOn\":false") && st.Contains("\"lux\":-1") && st.Contains("\"sunCurve\":\"same as above\"") && st.Contains("\"version\":\"1.5\""), "status: the new 1.5 fields (fade, sensor, curves), version 1.5");
+            Ok(st.Contains("\"tintFadeS\":0") && st.Contains("\"sensorOn\":false") && st.Contains("\"lux\":-1") && st.Contains("\"sunCurve\":\"same as above\"") && st.Contains("\"version\":\"" + HallowDisplay.Program.Version + "\""), "status: the new 1.5 fields (fade, sensor, curves), version");
             c.NightOff(); Del();
         }
 

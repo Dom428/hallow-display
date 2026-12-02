@@ -276,14 +276,14 @@ namespace HallowDisplay
             fillHz();
             res.SelectionChanged += (s, e) => { fillHz(); var p = picked(); test.IsEnabled = p != null && !p.Same(m.Mode) && !c.Engine.TrialRunning; };
             hz.SelectionChanged += (s, e) => { var p = picked(); test.IsEnabled = p != null && !p.Same(m.Mode) && !c.Engine.TrialRunning; };
-            test.Click += (s, e) => { var p = picked(); if (p == null) return; var err = c.TryChange(m, p, null, this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); };
+            test.Click += (s, e) => { var p = picked(); if (p == null) return; var err = c.TryChange(m, p, null, this); if (err != null) Ask.Fail(this, "Couldn't change the display", err); Refresh(); };
             sp.Children.Add(mr);
             if (modes.Count == 0) sp.Children.Add(Ui.Small("Windows reports no other modes for this monitor."));
 
             // HDR
             if (m.HdrSupported)
             {
-                var hd = Ui.Switch("HDR (tried for 15 seconds first)", m.HdrOn, on => { var err = c.TryChange(m, null, on, this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); });
+                var hd = Ui.Switch("HDR (tried for 15 seconds first)", m.HdrOn, on => { var err = c.TryChange(m, null, on, this); if (err != null) Ask.Fail(this, "Couldn't change HDR", err); Refresh(); });
                 hd.Margin = new Thickness(0, 10, 0, 0); hd.IsEnabled = !c.Engine.TrialRunning; sp.Children.Add(hd);
             }
             else sp.Children.Add(Ui.Small("No HDR on this monitor (or Windows doesn't report it)."));
@@ -349,7 +349,7 @@ namespace HallowDisplay
                 extras.Children.Add(new TextBlock { Text = "Colour preset", Width = 100, VerticalAlignment = VerticalAlignment.Center });
                 var cp = new ComboBox { Style = Ui.St("Combo"), Width = 150, Margin = new Thickness(0, 0, 18, 0), ItemsSource = presets.Select(x => x.Value).ToList(), ToolTip = "The monitor's own colour presets (VCP 0x14) - only the ones it lists" };
                 var cur = presets.FindIndex(x => x.Key == m.ColorPreset); cp.SelectedIndex = cur;
-                cp.SelectionChanged += (s, e) => { if (cp.SelectedIndex < 0 || presets[cp.SelectedIndex].Key == m.ColorPreset) return; var err = c.SetColorPreset(m, presets[cp.SelectedIndex].Key); if (err != null) MessageBox.Show(this, err, "Hallow Display"); };
+                cp.SelectionChanged += (s, e) => { if (cp.SelectedIndex < 0 || presets[cp.SelectedIndex].Key == m.ColorPreset) return; var err = c.SetColorPreset(m, presets[cp.SelectedIndex].Key); if (err != null) Ask.Fail(this, "Couldn't change the colour preset", err); };
                 extras.Children.Add(cp);
             }
             if (m.CanInput)
@@ -365,7 +365,7 @@ namespace HallowDisplay
                 {
                     if (ip.SelectedIndex < 0) return; var want = inputs[ip.SelectedIndex];
                     if (!InputConfirm.Ask(this, m.Short, m.Input > 0 ? Vcp.InputName(m.Input) : null, want.Value)) return;
-                    var err = c.SwitchInput(m, want.Key); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh();
+                    var err = c.SwitchInput(m, want.Key); if (err != null) Ask.Fail(this, "Couldn't switch the input", err); Refresh();
                 };
                 extras.Children.Add(ip); extras.Children.Add(go);
             }
@@ -606,7 +606,7 @@ namespace HallowDisplay
             System.Windows.Automation.AutomationProperties.SetName(on, p.Name + " profile on");
             btns.Children.Add(on);
             var ed = Ui.Ghost("Edit...", "Change " + p.Name + "'s display settings", () => Edit(p, false)); ed.Margin = new Thickness(0, 0, 6, 0); btns.Children.Add(ed);
-            btns.Children.Add(Ui.IconBtn("Delete", "Delete " + p.Name + "'s profile", () => { if (MessageBox.Show(this, "Delete the display profile for " + p.Name + "?", "Hallow Display", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) { c.DeleteProfile(p.Key); Refresh(); } }));
+            btns.Children.Add(Ui.IconBtn("Delete", "Delete " + p.Name + "'s profile", () => { if (Ask.Confirm(this, "Delete " + p.Name + "'s profile?", "Delete the display profile for " + p.Name + "? Its display settings for this game can't be brought back. If the game is running now, its display changes are put back first.", "Delete profile", "Keep it", AskTone.Danger)) { c.DeleteProfile(p.Key); Refresh(); } }));
             top.Children.Add(btns);
             // 1.3: an icon tile, the name with its tag and the .exe under it (as on the monitor cards); the settings line up under the name
             var tile = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Background = Pal.B("#2E2639"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top, Child = Icons.Make("gamepad", 15, Ui.Res("Text")) };
@@ -709,7 +709,7 @@ namespace HallowDisplay
             {
                 if (pc.SelectedIndex < 0 || mc.SelectedIndex < 0) return;
                 var err = c.AddRule(procs[pc.SelectedIndex], c.Mons[mc.SelectedIndex], AppRules.Places[Math.Max(0, plc.SelectedIndex)]);
-                if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh();
+                if (err != null) Ask.Fail(this, "Couldn't add the rule", err); Refresh();
             });
             ab.Margin = new Thickness(0, 0, 8, 6); ab.IsEnabled = procs.Count > 0;
             add.Children.Add(pc); add.Children.Add(mc); add.Children.Add(plc); add.Children.Add(ab);
@@ -801,7 +801,7 @@ namespace HallowDisplay
             ddc.Margin = new Thickness(0, 10, 0, 0); o2.Children.Add(ddc);
             var br = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             if (c.OnlyOn) { var all = Ui.Btn("Show all screens", "Bring every screen back", () => { c.OnlyOff(); Refresh(); }); br.Children.Add(all); }
-            else foreach (var m in c.Mons) { var mm = m; var b = Ui.Btn("Only this screen", "Keep " + m.Short + " on, black out the others", () => { var e = c.OnlyThis(mm); if (e != null) MessageBox.Show(this, e, "Hallow Display"); Refresh(); }); b.Content = "Only " + m.Short; b.Margin = new Thickness(0, 0, 8, 8); br.Children.Add(b); }
+            else foreach (var m in c.Mons) { var mm = m; var b = Ui.Btn("Only this screen", "Keep " + m.Short + " on, black out the others", () => { var e = c.OnlyThis(mm); if (e != null) Ask.Fail(this, "Couldn't switch to one screen", e); Refresh(); }); b.Content = "Only " + m.Short; b.Margin = new Thickness(0, 0, 8, 8); br.Children.Add(b); }
             o2.Children.Add(br);
             sp.Children.Add(Ui.Card(o2));
         }
@@ -891,8 +891,8 @@ namespace HallowDisplay
                 Func<bool> differs = () => cb.SelectedIndex >= 0 && !ColourText.Same(files[cb.SelectedIndex], st.InUse);
                 tryIt.IsEnabled = differs() && !c.Engine.TrialRunning;
                 cb.SelectionChanged += (o, e) => tryIt.IsEnabled = differs() && !c.Engine.TrialRunning;
-                tryIt.Click += (o, e) => { if (cb.SelectedIndex < 0) return; var err = c.TryColour(mm, files[cb.SelectedIndex], this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); };
-                var reset = Ui.Ghost("Reset to default", "Stop using your own profile for this monitor - Windows' default comes back (tried for 15 seconds first)", () => { var err = c.TryColour(mm, null, this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); });
+                tryIt.Click += (o, e) => { if (cb.SelectedIndex < 0) return; var err = c.TryColour(mm, files[cb.SelectedIndex], this); if (err != null) Ask.Fail(this, "Couldn't change the colour profile", err); Refresh(); };
+                var reset = Ui.Ghost("Reset to default", "Stop using your own profile for this monitor - Windows' default comes back (tried for 15 seconds first)", () => { var err = c.TryColour(mm, null, this); if (err != null) Ask.Fail(this, "Couldn't change the colour profile", err); Refresh(); });
                 reset.Margin = new Thickness(0, 0, 0, 6); reset.IsEnabled = st.PerUser && !c.Engine.TrialRunning;
                 row.Children.Add(cb); row.Children.Add(tryIt); row.Children.Add(reset);
                 box.Children.Add(row);
@@ -918,7 +918,7 @@ namespace HallowDisplay
                 var d = new DockPanel { Margin = new Thickness(0, 6, 0, 8) };
                 if (m.HdrSupported)
                 {
-                    var sw = Ui.Switch("HDR", m.HdrOn, on => { var err = c.TryChange(mm, null, on, this); if (err != null) MessageBox.Show(this, err, "Hallow Display"); Refresh(); });
+                    var sw = Ui.Switch("HDR", m.HdrOn, on => { var err = c.TryChange(mm, null, on, this); if (err != null) Ask.Fail(this, "Couldn't change HDR", err); Refresh(); });
                     sw.IsEnabled = !c.Engine.TrialRunning; sw.VerticalAlignment = VerticalAlignment.Center; sw.ToolTip = "Switch HDR " + (m.HdrOn ? "off" : "on") + " - tried for 15 seconds first";
                     DockPanel.SetDock(sw, Dock.Right); d.Children.Add(sw);
                 }
@@ -1010,7 +1010,7 @@ namespace HallowDisplay
                 var add = Hotkeys.Suggest(c.Keys, k => { var h = Hotkey.Parse(k); return Hotkeys.TypesSomething(h) || c.TakenKeys.Any(t => t.StartsWith(k + " ", StringComparison.OrdinalIgnoreCase)); });
                 foreach (var kv in add) s.Keys[kv.Key] = kv.Value;
                 s.Save(); c.ApplyHotkeys(); FillKeys();
-                MessageBox.Show(this, add.Count == 0 ? "Nothing to suggest - those actions already have keys (or the suggested keys are taken)." : "Set: " + string.Join(", ", add.Select(kv => Hotkeys.Label(kv.Key) + " = " + kv.Value)) + ".", "Hallow Display");
+                Ask.Tell(this, "Suggest free keys", add.Count == 0 ? "Nothing to suggest - those actions already have keys (or the suggested keys are taken)." : "Set: " + string.Join(", ", add.Select(kv => Hotkeys.Label(kv.Key) + " = " + kv.Value)) + ".");
             });
             sug.HorizontalAlignment = HorizontalAlignment.Left; sug.Margin = new Thickness(0, 8, 0, 0); hk.Children.Add(sug);
             sp.Children.Add(Ui.Card(hk));

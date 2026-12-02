@@ -5,6 +5,13 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.5.1
+
+- **Hallow's own dialogs instead of Windows' plain message boxes**: deleting a game profile, the update prompt, "Suggest free
+  keys" and every "couldn't change that" message now appear as a card over the dimmed window, in light and dark, with verb
+  buttons ("Delete profile" / "Keep it", "Install now" / "Not now", "Close"). Deleting is red and "Keep it" is focused; Esc
+  cancels, Enter picks the focused button. Same questions, same answers - nothing about your monitors changes.
+
 ## What's new in 1.5
 
 - **Colour temperature follows the sun** (Night & colour page, *off by default*): warm in the evening, each monitor's **own**

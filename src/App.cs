@@ -21,14 +21,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Display")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Monitors done right: brightness, game profiles, window layouts, night mode")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
+[assembly: AssemblyFileVersion("1.5.1.0")]
 
 namespace HallowDisplay
 {
     public static class Program
     {
-        public const string Version = "1.5";
+        public const string Version = "1.5.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -1187,7 +1187,7 @@ namespace HallowDisplay
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (MessageBox.Show(owner, "Install Hallow Display v" + Updater.Show(pending.Version) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself. Your settings, profiles and layouts are kept, and any display change it made is put back first.", "Update Hallow Display", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (!Ask.Confirm(owner, "Update Hallow Display", "Install Hallow Display v" + Updater.Show(pending.Version) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself. Your settings, profiles and layouts are kept, and any display change it made is put back first.", "Install now", "Not now", AskTone.Plain)) return;
             PutEverythingBack();
             var r = pending; UpdateText = "Updating...";
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Display reopens by itself."; if (main != null) main.Refresh(); })); }) { IsBackground = true }.Start();

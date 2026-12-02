@@ -41,6 +41,20 @@ namespace HallowDisplay
                 mw.Go("brightness"); Snap.Save(mw, Path.Combine(dir, "main-brightness-narrow-" + look + ".png"), 760, 0);
                 dellMon.HdrOn = true; mw.Go("hdr"); Snap.Save(mw, Path.Combine(dir, "main-hdr-narrow-" + look + ".png"), 760, 0);
                 ((FakeColour)c.Colour).CalibrationApp = false; mw.Go("hdr"); Snap.Save(mw, Path.Combine(dir, "main-hdr-no-calibration-" + look + ".png"), 940, 0); ((FakeColour)c.Colour).CalibrationApp = true; dellMon.HdrOn = false;
+                // 1.5.1: the app's own dialogs over the window (normal and narrow) - deleting a profile (red, Keep it focused), an error, the update prompt
+                foreach (var wide in new[] { 940, 760 })
+                {
+                    var tag = look + (wide == 760 ? "-narrow" : "");
+                    mw.Go("games");
+                    Ask.SnapOver(mw, new AskSpec { Title = "Delete Counter-Strike 2's profile?", Text = "Delete the display profile for Counter-Strike 2? Its display settings for this game can't be brought back. If the game is running now, its display changes are put back first.", Go = "Delete profile", Stay = "Keep it", Tone = AskTone.Danger });
+                    Snap.Save(mw, Path.Combine(dir, "dialog-delete-" + tag + ".png"), wide, 760); Ask.SnapOff(mw);
+                    mw.Go("monitors");
+                    Ask.SnapOver(mw, new AskSpec { Title = "Couldn't change HDR", Text = "Windows didn't accept that change (the monitor may not support it at this refresh rate). Nothing was changed.", Go = "Close", Icon = "triangle-exclamation" });
+                    Snap.Save(mw, Path.Combine(dir, "dialog-error-" + tag + ".png"), wide, 760); Ask.SnapOff(mw);
+                    mw.Go("settings");
+                    Ask.SnapOver(mw, new AskSpec { Title = "Update Hallow Display", Text = "Install Hallow Display v1.5.2 now?\n\nIt downloads from GitHub, checks the file, and reopens by itself. Your settings, profiles and layouts are kept, and any display change it made is put back first.", Go = "Install now", Stay = "Not now" });
+                    Snap.Save(mw, Path.Combine(dir, "dialog-update-" + tag + ".png"), wide, 760); Ask.SnapOff(mw);
+                }
                 mw.CloseForReal();
 
                 var ed = new ProfileEditor(c, c.S.Profiles["eldenring"], false);
