@@ -5,7 +5,8 @@
 #                        maths and schedule, VCP capability parsing, per-app rules, clone monitors; 1.2: colour temperature
 #                        ramps with night mode on top, the OSD, the new hotkeys and pipe commands; 1.5: per-monitor sun
 #                        curves, a fake light sensor, colour that follows the sun, ramp fades - all on FAKE monitors
-#                        and windows; the tests never touch a real display setting, gamma ramp, DDC/CI write or window)
+#                        and windows; 1.6: input switching from the flyout / hotkeys (asked on a screen that stays on), evening colour
+#                        per monitor; the tests never touch a real display setting, gamma ramp, DDC/CI write or window)
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

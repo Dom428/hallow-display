@@ -66,8 +66,14 @@ namespace HallowDisplay
                 var dlg2 = new ConfirmDialog("DELL S2721DGF: colour profile S2721DGF calibrated D65 120cd  ->  " + ColourText.DefaultName, 15);
                 Snap.Save(dlg2, Path.Combine(dir, "confirm-icc-" + look + ".png"), dlg2.Width, 0); dlg2.Close();
 
-                var ic = new InputConfirm("ZOWIE XL LCD (left)", "DisplayPort 1", "HDMI 2");
-                Snap.Save(ic, Path.Combine(dir, "input-confirm-" + look + ".png"), ic.Width, 0); ic.Close();
+                // 1.6: the input-switch question - on a monitor that stays on (a card of its own), and the only-screen version (red)
+                string qwhy;
+                var q = c.InputQuestion(dellMon, 0x11, out qwhy);
+                var qw = new Window { Background = Ui.Res("Bg"), FontFamily = new System.Windows.Media.FontFamily("Segoe UI"), FontSize = 12.5, Foreground = Ui.Res("Text"), Content = Ask.Build(q, false).Root };
+                Snap.Save(qw, Path.Combine(dir, "input-confirm-" + look + ".png"), 492, 0); qw.Close();
+                var q1 = InputSwitch.Question(dellMon, "DisplayPort 1", "HDMI 1", null, "Ctrl+Alt+Shift+D");
+                var qw1 = new Window { Background = Ui.Res("Bg"), FontFamily = new System.Windows.Media.FontFamily("Segoe UI"), FontSize = 12.5, Foreground = Ui.Res("Text"), Content = Ask.Build(q1, false).Root };
+                Snap.Save(qw1, Path.Combine(dir, "input-confirm-only-screen-" + look + ".png"), 492, 0); qw1.Close();
 
                 // 1.2: the brightness OSD - every monitor at one level, and monitors at different levels
                 var o1 = new BrightnessOsd(); o1.Set("Brightness", OsdModel.Lines(c.Physical.Take(2), m => 60));
@@ -124,6 +130,8 @@ namespace HallowDisplay
             c.Light = new FakeLightSensor { Value = 180 };
             c.S.SunCurves[lap] = new SunCurve { Offset = -10 }; c.S.SunCurves["BNQ-7F8F-21aa"] = new SunCurve { Day = 90, Night = 45 };
             c.S.TempFollowsSun = true; c.S.TempEvening = 4500; c.S.TintFadeSec = 3;
+            c.S.TempEveningOwn[tv] = 5200;   // 1.6: the TV has its own evening colour
+            c.S.Keys[InputSwitch.Action(dell, 0x11)] = "Ctrl+Alt+Shift+H";   // 1.6: one input hotkey (DELL to HDMI 1)
             c.AutoTick(true);
             c.S.AppRules.Add(new AppRule { Process = "discord", MonitorId = dell, MonitorName = "DELL S2721DGF", Place = "left" });
             c.S.AppRules.Add(new AppRule { Process = "spotify", MonitorId = tv, MonitorName = "LG TV SSCR2", Place = "keep", On = false });

@@ -91,6 +91,7 @@ namespace HallowDisplay
         [DataMember] public bool AmbientOn;                      // follow the laptop's light sensor (when it has one) instead of the sun
         [DataMember] public bool TempFollowsSun;                 // warm in the evening, each monitor's own colour by day (off by default)
         [DataMember] public int TempEvening = 4500;              // kelvin at night when the colour follows the sun
+        [DataMember] public Dictionary<string, int> TempEveningOwn = new Dictionary<string, int>();   // 1.6: monitor id -> its own evening kelvin (missing = TempEvening, the shared one)
         [DataMember] public int TintFadeSec;                     // night tint / colour temperature changes glide over this many seconds (0 = one step)
         // ---- only this screen
         [DataMember] public bool OnlyUsesDdc;                   // off = black overlays (default, reliable); on = DDC standby where the monitor says it can
@@ -126,6 +127,7 @@ namespace HallowDisplay
             if (NightKelvin < NightMath.Warmest || NightKelvin > NightMath.Neutral) NightKelvin = 3400;
             SunCurves = MonitorCurves.Fix(SunCurves);
             TempEvening = TempEvening <= 0 ? 4500 : Math.Min(HallowDisplay.ColourTemp.Neutral, HallowDisplay.ColourTemp.Clamp(TempEvening));
+            TempEveningOwn = SunColour.FixEvenings(TempEveningOwn);   // 1.6
             TintFadeSec = TintFade.Clamp(TintFadeSec);
             if (NightMath.Minutes(NightFrom) < 0) NightFrom = "21:00";
             if (NightMath.Minutes(NightTo) < 0) NightTo = "07:00";

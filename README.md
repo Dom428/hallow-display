@@ -5,6 +5,25 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.6
+
+- **Switch a monitor's input from the tray flyout**: under each monitor that lists its inputs over DDC/CI (VCP 0x60) the
+  flyout shows them as chips, the one in use marked. Picking another one **asks first** - and the question appears **on a
+  monitor that will still show the PC** (another screen of its own, the main one first; a duplicate of the same picture if
+  that's all there is; never a screen blacked out by Only this screen unless nothing else is left). It says which screen goes
+  away, where you'll still see the PC, and **how to come back**: the monitor's own input / source button and the input it's on
+  now (Hallow Display can't switch it back once the PC no longer reaches it). Cancel is focused; when it's your **only screen**
+  the question says so and the button is red. The Monitors page's *Switch...* uses the same question now.
+- **Input hotkeys** (Settings > Hotkeys > *Switch a monitor's input*, **none set at first**): one per monitor and input it
+  lists. Every press asks first, the same way; **not while a game runs** (the question would cover it - a short notice says
+  so). Saved with the other keys as `input:<monitor id>:<input in hex>`; status.json lists them under `hotkeys`.
+- **Evening colour per monitor** (Night & colour > Colour follows the sun > *Evening per monitor*): give a monitor its *Own*
+  evening colour (3000-6500 K) - a warm TV can stop at 5000 K while the desk monitors go to 4000 K. **By default every monitor
+  uses the shared evening** as in 1.5, so nothing changes for you, and 1.5 settings files load as they are. A duplicated
+  screen follows the picture it shows; a monitor is still never made cooler than its own colour.
+- Pipe `tempsun evening <monitor> <3000-6500|shared>`; status.json per monitor `eveningKelvin` and `eveningOwn`
+  (`tempSun.eveningKelvin` is still the shared one).
+
 ## What's new in 1.5.1
 
 - **Hallow's own dialogs instead of Windows' plain message boxes**: deleting a game profile, the update prompt, "Suggest free
@@ -220,6 +239,7 @@ mode to Windows' settings.
 | `layout save [<name>]` / `layout restore [<name>]` | `ok {"saved":12,"name":null}` / `ok {"moved":9,"skipped":2,"alreadyThere":4,"notOpen":1}` |
 | `night on\|off` | `ok {"night":true}` |
 | `tempsun on\|off` / `tempsun` (1.5: colour temperature follows the sun) | `ok {"tempSun":true,"active":true,"eveningKelvin":4500,"text":"Now 4500 K - London, UK: ...","temp":[{"monitor":1,"kelvin":4500},...]}` - `on` without a place: an error that says why |
+| `tempsun evening <monitor> <3000-6500\|shared>` (1.6) | `ok {"set":{"monitor":3,"eveningKelvin":5000,"own":true},"sharedKelvin":4500}` - `shared` = back to the evening every monitor uses |
 | `temp <monitor\|all> <warm\|neutral\|cool\|3000-9300>` / `temp` (1.2) | `ok {"set":[{"monitor":1,"kelvin":5000}]}` / `ok {"temp":[{"monitor":1,"kelvin":6500},...]}` |
 | `menu` / `invoke <id>` | Hub's tray menu: `flyout`, `up`, `down`, `night`, `only`, `layout-save`, `layout-restore`, `profile-restore`, `settings`; 1.1: `preset-<id>` (`preset-day`, `preset-night`, `preset-movie`, `preset-custom1` ...), `preset-next`, `auto`, `layout:<name>`, `rules-apply`, and (not in the menu) `wheel-up` / `wheel-down`; 1.2: `temp-warm`, `temp-neutral`, `temp-cool`, and (not in the menu) `screens-back`; 1.5: `tempsun` |
 | `quit` | `ok`, then every display change is put back and it exits |
@@ -232,7 +252,7 @@ mode to Windows' settings.
   `colourPresetSupported`; and `fadeMs`, `wheelStep`, `presets`, `lastPreset`, `auto {on, placeSet, level, dayLevel, nightLevel,
   pausedForGame, heldUntil}`, `appRules` (a count). 1.2 adds per monitor `colourTemp` (kelvin; `night` is now true only for the
   night tint, not for a colour temperature) and `osd`. 1.4 adds per monitor `iccProfile` and `sdrNits`. 1.5 adds per monitor `sunLevel` and `sunCurve`, in `auto` `source`, `sensorOn`, `sensor`
-  and `lux`, and `tempSun {on, active, eveningKelvin, pausedForGame}`, `tintFadeS`. **No window titles, programs or hashes** (not even the rules' programs).
+  and `lux`, and `tempSun {on, active, eveningKelvin, pausedForGame}`, `tintFadeS`. 1.6 adds per monitor `eveningKelvin` and `eveningOwn`, and input hotkeys in `hotkeys`. **No window titles, programs or hashes** (not even the rules' programs).
 - Hub's one tray icon (`tray-host`, `notify Display\t...`), `theme.json` mode + accent (own accent sky blue `#58A6FF`),
   crash reports in `%APPDATA%\HallowDisplay\crashes` (never sent), updates from `Dom428/hallow-display` releases (SHA-256
   checked, asks first; display changes are put back before installing).
@@ -314,7 +334,8 @@ mode to Windows' settings.
 - **Input switching** (1.1) takes the screen away: the monitor shows the other input (or "no signal"), the PC can no longer
   reach it over that cable, and only the monitor's own buttons bring it back. Windows may also treat it as unplugged and move
   windows. Inputs are only what the monitor lists; vendor-specific values (the ZOWIE XL2540K lists `0x13`) are shown by number,
-  not guessed. Some monitors list inputs they don't have, or ignore 0x60 writes.
+  not guessed. Some monitors list inputs they don't have, or ignore 0x60 writes. 1.6's question shows on another screen and is
+  centred there at the system DPI; on mixed-DPI setups it may sit off-centre.
 - **Volume / colour presets** (1.1) only where listed; volume needs speakers or a headphone jack on the monitor. A colour preset
   change may reset the monitor's own brightness / contrast (Hallow Display reads them again on "Check again").
 - **Follow the sun** (1.1): the built-in list has 131 cities - for anywhere else type coordinates. Times are computed for
@@ -365,7 +386,10 @@ a fake colour system. `tests\Tests15.cs` (1.5) checks per-monitor sun curves, th
 the sun (off by default, restore.json first, held during games), ramp fades (steps, a step Windows refuses, the clamp, quit during a
 fade) and older settings files. `tests\Tests12.cs` (1.2) checks the colour-temperature maths and ramps (with night mode on top, restore.json first, crash restore,
 game profiles), the OSD (content, placement, never over a full-screen game) and the new hotkeys / pipe / menu / status - on fake
-monitors only.
+monitors only. `tests\Tests16.cs` (1.6) checks the input-switch question (where it goes - never the screen that switches, red
+when it's the only one - and the way back), that nothing switches without a yes or during a game, the flyout's input chips and
+the input hotkey rows (none by default), and evening colour per monitor (default = shared, 1.5 settings files, duplicates, pipe,
+status, the page) - the question is answered by the test, never shown, and no real hotkey is registered.
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded);
 `tools\make-icon.ps1` draws `src\hallow.ico`.
 

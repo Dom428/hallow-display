@@ -364,8 +364,8 @@ namespace HallowDisplay
                 go.Click += (s, e) =>
                 {
                     if (ip.SelectedIndex < 0) return; var want = inputs[ip.SelectedIndex];
-                    if (!InputConfirm.Ask(this, m.Short, m.Input > 0 ? Vcp.InputName(m.Input) : null, want.Value)) return;
-                    var err = c.SwitchInput(m, want.Key); if (err != null) Ask.Fail(this, "Couldn't switch the input", err); Refresh();
+                    // 1.6: the question shows on a monitor that stays on (this window may be on the one that switches)
+                    var err = c.AskSwitchInput(this, m, want.Key); if (err != null) Ask.Fail(this, "Couldn't switch the input", err); Refresh();
                 };
                 extras.Children.Add(ip); extras.Children.Add(go);
             }
@@ -819,12 +819,43 @@ namespace HallowDisplay
             System.Windows.Automation.AutomationProperties.SetName(es, "Evening colour temperature");
             var apply = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
             apply.Tick += (o, e) => { apply.Stop(); s.Save(); c.UpdateSunTemp(true); };
-            es.ValueChanged += (o, e) => { s.TempEvening = Math.Min(ColourTemp.Neutral, ColourTemp.Clamp((int)es.Value)); ev.Text = s.TempEvening + " K"; apply.Stop(); apply.Start(); };
+            var followShared = new List<Action>();   // 1.6: rows still on the shared evening move with it
+            es.ValueChanged += (o, e) => { s.TempEvening = Math.Min(ColourTemp.Neutral, ColourTemp.Clamp((int)es.Value)); ev.Text = s.TempEvening + " K"; foreach (var f in followShared) f(); apply.Stop(); apply.Start(); };
             Put(er, es, 1); Put(er, ev, 2); n.Children.Add(er);
-            var st = new TextBlock { Text = c.SunTempText(), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) };
+            // 1.6: each monitor can have its own evening colour (default: the shared one above)
+            n.Children.Add(new TextBlock { Text = "Evening per monitor", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
+            n.Children.Add(Ui.Small("A warm TV can stop at 5000 K while the desk monitors go to 4000 K. Without its own, a monitor uses the evening above."));
+            foreach (var m in c.Mons)
+            {
+                var mm = m; var own = c.OwnEvening(m); var k = c.EveningFor(m);
+                var g = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+                name.Children.Add(new TextBlock { Text = m.Short, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                name.Children.Add(new TextBlock { Text = own ? "its own evening" : "same as above", FontSize = 11, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis });
+                Put(g, name, 0);
+                var val = new TextBlock { Text = k + " K", FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = own ? Ui.Res("Text") : Ui.Res("Muted") };
+                var sl = new Slider { Style = Ui.St("HFader"), Minimum = ColourTemp.Min, Maximum = ColourTemp.Neutral, Value = k, SmallChange = 50, LargeChange = 500, Foreground = Pal.B("#FFB060"), VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 4, 0), IsEnabled = own, Opacity = own ? 1 : 0.35, ToolTip = own ? "Its own evening colour" : "Uses the evening above - pick Own to set one for this monitor" };
+                System.Windows.Automation.AutomationProperties.SetName(sl, m.Short + " evening colour temperature");
+                var mapply = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                mapply.Tick += (o, e) => { mapply.Stop(); c.SetEvening(mm, SunColour.Clamp((int)sl.Value)); };
+                bool quiet = false;
+                sl.ValueChanged += (o, e) => { val.Text = SunColour.Clamp((int)sl.Value) + " K"; if (!quiet && sl.IsEnabled) { mapply.Stop(); mapply.Start(); } };
+                if (!own) followShared.Add(() => { quiet = true; sl.Value = s.TempEvening; quiet = false; });
+                Put(g, sl, 1); Put(g, val, 2);
+                var pill = new ToggleButton { Content = "Own", Style = Ui.St("Pill"), IsChecked = own, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = own ? "Back to the evening above" : "Give " + m.Short + " its own evening colour" };
+                System.Windows.Automation.AutomationProperties.SetName(pill, m.Short + " own evening colour");
+                pill.Click += (o, e) => { mapply.Stop(); c.SetEvening(mm, pill.IsChecked == true ? c.EveningFor(mm) : 0); Refresh(); };
+                Put(g, pill, 3);
+                n.Children.Add(g);
+            }
+            var st = new TextBlock { Text = c.SunTempText(), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 0) };
             if (s.TempFollowsSun && c.SunPlace == null) st.Foreground = Pal.B("#FFB060");
             n.Children.Add(st);
-            n.Children.Add(Note("Uses the place and glide from Brightness > Follow the sun (" + (c.SunPlace != null ? c.SunPlace.Name : "not set yet") + "). By day each monitor keeps its own colour temperature (below); after sunset it glides to the evening colour - never cooler than the monitor's own. While a game runs the colour stays where it is, and it catches up afterwards. Night mode's tint still goes on top. Off by default.", "circle-info", false));
+            n.Children.Add(Note("Uses the place and glide from Brightness > Follow the sun (" + (c.SunPlace != null ? c.SunPlace.Name : "not set yet") + "). By day each monitor keeps its own colour temperature (below); after sunset it glides to its evening colour (its own, or the one above) - never cooler than the monitor's own colour. While a game runs the colour stays where it is, and it catches up afterwards. Night mode's tint still goes on top. Off by default.", "circle-info", false));
             return Ui.Card(n);
         }
 
@@ -1005,6 +1036,38 @@ namespace HallowDisplay
                 r++;
             }
             hk.Children.Add(grid);
+            // 1.6: input switching per monitor and input - none set at first; every press asks first, on a screen that stays on
+            var inMons = c.Physical.Where(m => m.CanInput && Vcp.Inputs(m.Vcp).Count > 0).ToList();
+            if (inMons.Count > 0)
+            {
+                hk.Children.Add(new TextBlock { Text = "Switch a monitor's input", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 0) });
+                hk.Children.Add(Ui.Small("Off until you give one a key. Every press asks first - on a monitor that stays on the PC - and says how to come back (the monitor's own input button). Not while a game runs."));
+                var ig = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+                ig.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) }); ig.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) }); ig.ColumnDefinitions.Add(new ColumnDefinition());
+                int ir = 0;
+                foreach (var m in inMons)
+                {
+                    // the monitor's name once (long names don't push the input off the row), then a row per input it lists
+                    ig.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    var mh = new TextBlock { Text = m.Short, FontSize = 11.5, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, ir == 0 ? 2 : 10, 0, 0) };
+                    Grid.SetRow(mh, ir); Grid.SetColumnSpan(mh, 3); ig.Children.Add(mh); ir++;
+                    foreach (var inp in Vcp.Inputs(m.Vcp))
+                    {
+                        var a = InputSwitch.Action(m.Id, inp.Key);
+                        ig.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                        var lab = new TextBlock { Text = "To " + inp.Value + (inp.Key == m.Input ? "  (now)" : ""), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 8, 4), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = c.KeyLabel(a) };
+                        Grid.SetRow(lab, ir); ig.Children.Add(lab);
+                        var box = new TextBox { Style = Ui.St("Field"), IsReadOnly = true, Cursor = Cursors.Hand, Margin = new Thickness(0, 4, 8, 4), ToolTip = "Click, then press the keys" };
+                        System.Windows.Automation.AutomationProperties.SetName(box, c.KeyLabel(a) + " hotkey");
+                        Recorder(box, a);
+                        Grid.SetRow(box, ir); Grid.SetColumn(box, 1); ig.Children.Add(box); keyBoxes[a] = box;
+                        var note = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Res("Muted") };
+                        Grid.SetRow(note, ir); Grid.SetColumn(note, 2); ig.Children.Add(note); keyNotes[a] = note;
+                        ir++;
+                    }
+                }
+                hk.Children.Add(ig);
+            }
             var sug = Ui.Btn("Suggest free keys", "Fills the empty boxes for brighter / dimmer, only this screen, all screens back and put windows back with Ctrl+Alt+Shift keys no Hallow app uses", () =>
             {
                 var add = Hotkeys.Suggest(c.Keys, k => { var h = Hotkey.Parse(k); return Hotkeys.TypesSomething(h) || c.TakenKeys.Any(t => t.StartsWith(k + " ", StringComparison.OrdinalIgnoreCase)); });
@@ -1043,7 +1106,7 @@ namespace HallowDisplay
             foreach (var kv in keyBoxes)
             {
                 if (kv.Value.IsKeyboardFocused) continue;
-                var k = keys[kv.Key]; kv.Value.Text = string.IsNullOrEmpty(k) ? "(none)" : k;
+                string k; if (!keys.TryGetValue(kv.Key, out k)) k = ""; kv.Value.Text = string.IsNullOrEmpty(k) ? "(none)" : k;   // 1.6: input keys are only listed when set
                 var hit = !string.IsNullOrEmpty(k) && taken.Any(t => t.StartsWith(k + " ", StringComparison.OrdinalIgnoreCase));
                 keyNotes[kv.Key].Text = hit ? "taken by another app" : ""; keyNotes[kv.Key].Foreground = hit ? Pal.B("#FFB060") : Ui.Res("Muted");
             }
@@ -1058,12 +1121,12 @@ namespace HallowDisplay
                 if (key == Key.Tab) return;
                 e.Handled = true;
                 if (key == Key.Escape) { Keyboard.ClearFocus(); FocusManager.SetFocusedElement(this, this); return; }
-                if (key == Key.Back || key == Key.Delete) { c.S.Keys[action] = ""; c.S.Save(); box.Text = "(none)"; return; }
+                if (key == Key.Back || key == Key.Delete) { if (InputSwitch.IsAction(action)) c.S.Keys.Remove(action); else c.S.Keys[action] = ""; c.S.Save(); box.Text = "(none)"; return; }
                 var hk = Hotkey.FromKey(key, Keyboard.Modifiers);
                 if (hk.IsNone) return;
                 var why = Hotkey.ReservedReason(hk) ?? (Hotkeys.TypesSomething(hk) ? hk + " types a character on your keyboard" : null) ?? Hotkeys.FamilyClash(hk.ToString());
-                var other = Hotkeys.Actions.FirstOrDefault(x => x != action && Hotkeys.Effective(c.S, x) == hk.ToString());
-                if (other != null) why = hk + " is already used for \"" + Hotkeys.Label(other).ToLowerInvariant() + "\"";
+                var other = c.Keys.Where(kv => kv.Key != action && kv.Value == hk.ToString()).Select(kv => kv.Key).FirstOrDefault();   // 1.6: input keys too
+                if (other != null) why = hk + " is already used for \"" + (InputSwitch.IsAction(other) ? c.KeyLabel(other) : Hotkeys.Label(other).ToLowerInvariant()) + "\"";
                 if (why != null) { keyNotes[action].Text = why; keyNotes[action].Foreground = Pal.B("#FFB060"); return; }
                 c.S.Keys[action] = hk.ToString(); c.S.Save(); box.Text = hk.ToString(); keyNotes[action].Text = "";
             };

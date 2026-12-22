@@ -21,6 +21,7 @@ namespace HallowDisplay
         public string Title, Text, Go, Stay;   // Stay == null: a notice with one button
         public AskTone Tone;
         public string Icon;                    // optional: a Font Awesome name shown beside the title
+        public Monitor On;                     // 1.6: shown on this monitor, as a card of its own, never over a window (input switching)
         public bool Notice { get { return string.IsNullOrEmpty(Stay); } }
         public bool SafeFirst { get { return !Notice && Tone != AskTone.Plain; } }
     }
@@ -47,7 +48,7 @@ namespace HallowDisplay
         public static bool Show(Window owner, AskSpec s)
         {
             if (Answer != null) return Answer(s);
-            var over = owner != null && owner.IsVisible && owner.WindowState != WindowState.Minimized && owner.Content is FrameworkElement;
+            var over = s.On == null && owner != null && owner.IsVisible && owner.WindowState != WindowState.Minimized && owner.Content is FrameworkElement;
             var v = Build(s, over);
             var w = new Window
             {
@@ -68,6 +69,15 @@ namespace HallowDisplay
                     w.Left = tl.X; w.Top = tl.Y; w.Width = Math.Max(200, fe.ActualWidth); w.Height = Math.Max(150, fe.ActualHeight);
                 }
                 catch { w.Owner = owner; w.WindowStartupLocation = WindowStartupLocation.CenterOwner; w.SizeToContent = SizeToContent.WidthAndHeight; }
+            }
+            else if (s.On != null)
+            {
+                // 1.6: on a monitor that stays on - above everything (the flyout and the window may be elsewhere), centred on it
+                if (owner != null && owner.IsVisible) w.Owner = owner;
+                w.Topmost = true; w.SizeToContent = SizeToContent.WidthAndHeight; w.WindowStartupLocation = WindowStartupLocation.Manual;
+                var b = s.On.Bounds; double k = 96.0 / Math.Max(96, Native.GetDpiForSystem());
+                w.Left = b.X * k + 40; w.Top = b.Y * k + 40;
+                w.SizeChanged += (o, e) => { var p = InputSwitch.CentreOn(b, k, w.ActualWidth, w.ActualHeight); w.Left = p.X; w.Top = p.Y; };
             }
             else
             {

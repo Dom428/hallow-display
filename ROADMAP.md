@@ -10,15 +10,15 @@
 | **1.3** | A cleaner, calmer look matching Hallow Hub: text tabs with the accent underline, Settings and a More menu on the right, a slim status line, the monitors drawn as Windows arranges them (click one for its settings), borderless cards, quiet buttons and chips, muted section labels, slim scroll bars, a calmer notice; light and dark, works at the minimum width |
 | **1.4** | Colour profiles (ICC) per monitor on Night & colour: in use / yours or Windows' default, every installed profile, switch and Reset to default - per-user only, each a 15-second test journalled in restore.json (crash-safe). HDR page (`open hdr`): HDR state, SDR content brightness (read only), HDR switch with the 15-second test, Windows' HDR settings, a calibration guide opening Windows HDR Calibration (or its Store page). status `iccProfile` / `sdrNits`. Update texts show patch versions (`Updater.Show`) |
 | **1.5** | Colour temperature follows the sun (off by default; warm in the evening, each monitor's own colour by day; held during games). Night tint / colour temperature fades (off, 1 s - 1 min; a step Windows refuses ends the fade in one step, never past a known-refused ramp; quit never fades). Sun curve per monitor (offset or own day / night levels). Light sensor (WinRT `LightSensor` by reflection, read only while on; falls back to the sun). Pipe `tempsun`, Hub id `tempsun`, new status fields |
+| **1.6** | Input switching from the tray flyout (each monitor's listed inputs as chips) and optional input hotkeys (one per monitor and input, none by default, `input:<id>:<hex>`, not during games). Every switch - flyout, hotkey, Monitors page - asks first on a monitor that stays on the PC (another screen, then a duplicate, blacked-out screens last; red when it's the only screen) and says how to come back. Per-monitor evening colour for colour-follows-the-sun (default = the shared one; 1.5 settings unchanged; duplicates follow their picture). Pipe `tempsun evening`, status `eveningKelvin` / `eveningOwn` |
 
 ## Ideas
 
 | Idea | Notes |
 |---|---|
 | Try 1.5's light sensor and fades on real hardware | A laptop with a sensor (`--probe` reports it, read only); how smooth a ramp fade looks on a few drivers |
-| Per-monitor evening colour | 1.5's colour-follows-the-sun has one evening colour for every monitor |
+| Try 1.6's input-switch question on real setups | Where it lands on mixed-DPI monitors (placed at the system DPI), and which monitors still answer DDC/CI on an input they're not showing |
 | More VCP controls | Sharpness (0x87), black equalizer / low blue light (vendor codes, e.g. BenQ's) - only where listed, needs per-vendor names |
-| Input switching from the flyout / hotkey | 1.1 has it on the Monitors page and the pipe; a hotkey would need its own confirmation |
 | Per-app rules for apps not running yet | 1.1 picks from programs with a window open; typing an exe name |
 | Per-monitor DPI windows | WPF per-monitor DPI needs an app manifest next to the exe |
 | Try 1.4's colour profile and HDR calls on real monitors | Read the default profile / SDR white level on a few PCs (with `--probe`, read only), then one switch + Go back; check the device key Windows expects and the HDR Calibration app id |

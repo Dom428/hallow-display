@@ -42,6 +42,7 @@ namespace HallowDisplay.Tests
                 More14.All(Ok);   // tests\Tests14.cs (1.4)
                 More15.All(Ok);   // tests\Tests15.cs (1.5)
                 More151.All(Ok);   // tests\Tests151.cs (1.5.1: the app's own dialogs)
+                More16.All(Ok);   // tests\Tests16.cs (1.6: input switching from the flyout / hotkeys, evening colour per monitor)
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Cleanup();

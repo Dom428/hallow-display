@@ -20,7 +20,7 @@ namespace HallowDisplay.Tests
         {
             Ok = ok;
             NoMessageBoxes(); Card(); Answers(); LiveWindow(); DeleteAsksFirst();
-            Ok(HallowDisplay.Program.Version == "1.5.1" && typeof(HallowDisplay.Program).Assembly.GetName().Version.ToString() == "1.5.1.0", "version 1.5.1 (1.5.1.0)");
+            // the version check moved to Tests16.cs (1.6)
         }
         static string Src { get { return Path.Combine(Path.GetDirectoryName(typeof(More151).Assembly.Location), "..", "src"); } }
         static void NoMessageBoxes()

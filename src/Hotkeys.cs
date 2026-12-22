@@ -102,6 +102,7 @@ namespace HallowDisplay
                 case "preset-day": return "Brightness preset: Day"; case "preset-night": return "Brightness preset: Night"; case "preset-movie": return "Brightness preset: Movie";
                 case "preset-next": return "Next brightness preset"; case "auto": return "Follow the sun on / off";
             }
+            string id; int v; if (InputSwitch.Parse(action, out id, out v)) return "Switch input to " + Vcp.InputName(v);   // 1.6 (the window adds the monitor's name)
             return action;
         }
         // every action starts without a key (see the top of this file)
@@ -134,7 +135,13 @@ namespace HallowDisplay
             return add;
         }
         public static string Effective(DisplaySettings s, string action) { var own = s.Key(action); if (own != null) return own; string d; return Defaults().TryGetValue(action, out d) ? d : ""; }
-        public static Dictionary<string, string> All(DisplaySettings s) { return Actions.ToDictionary(a => a, a => Effective(s, a)); }
+        // 1.6: plus the input hotkeys that have a key (one per monitor and input - none at first)
+        public static Dictionary<string, string> All(DisplaySettings s)
+        {
+            var d = Actions.ToDictionary(a => a, a => Effective(s, a));
+            foreach (var kv in InputSwitch.Keys(s)) d[kv.Key] = kv.Value;
+            return d;
+        }
 
         [DllImport("user32.dll")] static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr layout);
         [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);

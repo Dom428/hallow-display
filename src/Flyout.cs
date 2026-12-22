@@ -1,4 +1,4 @@
-// Hallow Display - the tray flyout: one brightness slider per monitor (named from its EDID, "(left)" etc. when names repeat),
+// Hallow Display - the tray flyout (1.6: and each monitor's listed inputs - picking one asks first, see InputSwitch.cs): one brightness slider per monitor (named from its EDID, "(left)" etc. when names repeat),
 // an "All monitors" slider, and quick buttons. Monitors without DDC/CI are greyed with the reason. Sliders only ask for a value -
 // the throttle in Ddc.cs decides when it goes over the cable (never more than one write per 150 ms per monitor).
 using System;
@@ -149,7 +149,35 @@ namespace HallowDisplay
                 var why = Ui.Small(!m.Probed ? "Asking the monitor..." : m.NoBrightnessReason ?? "No brightness control.");
                 why.Margin = new Thickness(0, 4, 0, 0); sp.Children.Add(why);
             }
+            var inputs = InputRow(m); if (inputs != null) sp.Children.Add(inputs);
             return sp;
+        }
+        // 1.6: the monitor's inputs (only the ones it lists) - picking another one asks first, on a screen that stays on
+        FrameworkElement InputRow(Monitor m)
+        {
+            if (!m.CanInput) return null;
+            var list = Vcp.Inputs(m.Vcp); if (list.Count < 2 && !(list.Count == 1 && list[0].Key != m.Input)) return null;
+            var d = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+            var lab = new TextBlock { Text = "Input", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(21, 5, 10, 0) };   // under the name (past the icon)
+            DockPanel.SetDock(lab, Dock.Left); d.Children.Add(lab);
+            var wp = new WrapPanel();
+            foreach (var i in list)
+            {
+                var ii = i; var now = i.Key == m.Input;
+                var b = new ToggleButton { Content = new TextBlock { Text = i.Value }, Style = Ui.St("Pill"), IsChecked = now, FontSize = 11.5, Padding = new Thickness(10, 3, 10, 4), Margin = new Thickness(0, 0, 6, 4),
+                    ToolTip = now ? m.Short + " is on " + i.Value + " now" : "Switch " + m.Short + " to " + i.Value + " - asks first, because this screen goes away" };
+                System.Windows.Automation.AutomationProperties.SetName(b, m.Short + " input " + i.Value);
+                b.Click += (s, e) =>
+                {
+                    b.IsChecked = now;   // nothing changes until you say yes
+                    if (now) return;
+                    CloseQuietly();
+                    var err = c.AskSwitchInput(null, m, ii.Key); if (err != null) c.Flash("triangle-exclamation", err, 3);
+                };
+                wp.Children.Add(b);
+            }
+            d.Children.Add(wp);
+            return d;
         }
         void Wheel(Slider sl) { sl.PreviewMouseWheel += (s, e) => { sl.Value = Math.Max(0, Math.Min(100, Math.Round(sl.Value) + (e.Delta > 0 ? 2 : -2))); e.Handled = true; }; }
 

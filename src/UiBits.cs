@@ -1,5 +1,5 @@
 // Hallow Display - small windows and helpers: the 15-second "Keep these display settings?" dialog, the black overlay for
-// "Only this screen", a one-line text prompt, and the mouse-wheel-over-the-tray-icon helper.
+// "Only this screen" (1.6: the input-switch question is the app's own card, see InputSwitch.cs), a one-line text prompt, and the mouse-wheel-over-the-tray-icon helper.
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -58,34 +58,6 @@ namespace HallowDisplay
         {
             double k = 96.0 / Math.Max(96, Native.GetDpiForSystem());
             var b = m.Bounds; Left = (b.X + b.W / 2) * k - Width / 2; Top = (b.Y + b.H / 2) * k - 120;
-        }
-    }
-
-    // 1.1: "Switch to HDMI 2?" - asked before every input switch, because the screen goes away (Cancel is the default)
-    public class InputConfirm : Window
-    {
-        public InputConfirm(string monitor, string from, string to)
-        {
-            Title = "Hallow Display - switch input?"; Width = 470; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            Ui.Prepare(this);
-            var sp = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            var ic = Icons.Make("triangle-exclamation", 18, Pal.B("#FFB060")); ic.Margin = new Thickness(0, 0, 10, 0); head.Children.Add(ic);
-            head.Children.Add(new TextBlock { Text = "Switch " + monitor + " to " + to + "?", FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 390 });
-            sp.Children.Add(head);
-            sp.Children.Add(new TextBlock { Text = "This screen goes away" + (from != null ? " (it's on " + from + " now)" : "") + ": it shows " + to + " - or \"no signal\" if nothing is plugged in there. Hallow Display can't switch it back, because the PC no longer reaches it: use the monitor's own buttons. Windows may move your windows to the other screens.", TextWrapping = TextWrapping.Wrap });
-            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
-            var yes = new Button { Content = "Switch to " + to, Style = Ui.St("Accent"), Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0) };
-            yes.Click += (s, e) => { DialogResult = true; };
-            var no = new Button { Content = "Cancel", Style = Ui.St("Btn"), Padding = new Thickness(16, 8, 16, 8), IsDefault = true, IsCancel = true };
-            row.Children.Add(yes); row.Children.Add(no); sp.Children.Add(row);
-            Content = sp;
-            if (!Snap.On) no.Loaded += (s, e) => no.Focus();
-        }
-        public static bool Ask(Window owner, string monitor, string from, string to)
-        {
-            var d = new InputConfirm(monitor, from, to); if (owner != null && owner.IsVisible) d.Owner = owner; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            return d.ShowDialog() == true;
         }
     }
 

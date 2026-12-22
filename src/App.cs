@@ -21,14 +21,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Display")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Monitors done right: brightness, game profiles, window layouts, night mode")]
-[assembly: AssemblyVersion("1.5.1.0")]
-[assembly: AssemblyFileVersion("1.5.1.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace HallowDisplay
 {
     public static class Program
     {
-        public const string Version = "1.5.1";
+        public const string Version = "1.6";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -718,6 +718,8 @@ namespace HallowDisplay
         public void RunHotkey(string action) { OnHotkey(action); }   // tests
         void OnHotkey(string action)
         {
+            // 1.6: an input hotkey asks first - after the key message is handled, so the question isn't inside the hotkey hook
+            if (InputSwitch.IsAction(action)) { var a = action; ui.BeginInvoke(new Action(() => InputHotkey(a))); return; }
             switch (action)
             {
                 case "up": Nudge(S.Step); break;
@@ -1046,7 +1048,23 @@ namespace HallowDisplay
             if (cmd == "tempsun")
             {
                 // 1.5: tempsun on|off / tempsun - colour temperature follows the sun
-                if (arg != "" && arg != "on" && arg != "off") return "error use tempsun on|off";
+                // 1.6: tempsun evening <monitor> <3000-6500|shared> - a monitor's own evening colour (shared = the one for every monitor)
+                if (arg == "evening")
+                {
+                    if (parts.Length != 4) return "error use tempsun evening <monitor> <3000-6500|shared>";
+                    var v = parts[3].ToLowerInvariant(); int ek = 0;
+                    if (v != "shared" && (!int.TryParse(v.TrimEnd('k'), out ek) || ek < ColourTemp.Min || ek > ColourTemp.Neutral)) return "error evening colour is 3000-6500 K, or \"shared\"";
+                    string eerr = null; object one = null;
+                    if (!OnUi(() =>
+                    {
+                        var m = FindMonitor(parts[2]); if (m == null) { eerr = "no monitor \"" + parts[2] + "\""; return; }
+                        m = m.CloneOf ?? m; SetEvening(m, ek); RefreshViews();
+                        var r = MonRef(m, "eveningKelvin", EveningFor(m)); r["own"] = OwnEvening(m); one = r;
+                    })) return "error busy";
+                    if (eerr != null) return "error " + eerr;
+                    return Ok(new Dictionary<string, object> { { "set", one }, { "sharedKelvin", S.TempEvening } });
+                }
+                if (arg != "" && arg != "on" && arg != "off") return "error use tempsun on|off | tempsun evening <monitor> <kelvin|shared>";
                 string err = null; bool on = false, active = false; string text = null; List<object> l = null;
                 if (!OnUi(() =>
                 {
@@ -1130,7 +1148,8 @@ namespace HallowDisplay
                 { "inputSupported", m.CanInput }, { "input", m.CanInput && m.Input > 0 ? Vcp.InputName(m.Input) : null },
                 { "inputs", Vcp.Inputs(m.Vcp).Select(i => i.Value).ToList() }, { "colourPresetSupported", m.CanColorPreset },
                 { "iccProfile", m.CloneOf == null ? IccFor(m) : null }, { "sdrNits", m.CloneOf == null ? SdrFor(m) : -1 },   // 1.4
-                { "sunLevel", S.AutoBrightness && m.CanBrightness ? LevelFor(m) : -1 }, { "sunCurve", MonitorCurves.Text(CurveFor(m)) } }).ToList();   // 1.5
+                { "sunLevel", S.AutoBrightness && m.CanBrightness ? LevelFor(m) : -1 }, { "sunCurve", MonitorCurves.Text(CurveFor(m)) },   // 1.5
+                { "eveningKelvin", EveningFor(m.CloneOf ?? m) }, { "eveningOwn", S.TempEveningOwn.ContainsKey((m.CloneOf ?? m).Id) } }).ToList();   // 1.6
             return Family.Json(new Dictionary<string, object> {
                 { "app", "Display" }, { "version", Program.Version }, { "updated", Family.Time(DateTime.Now) }, { "running", !exiting },
                 { "monitors", mons }, { "profileActive", Engine.ActiveName }, { "game", Games.CurrentName }, { "profilesOn", S.ProfilesOn }, { "profileCount", S.Profiles.Count },
@@ -1156,7 +1175,8 @@ namespace HallowDisplay
             var key = string.Join(",", Physical.Select(m => m.Id + m.Mode + m.HdrOn + m.Brightness + m.CanBrightness + m.Short + m.Volume + m.Input)) + "|" + Engine.ActiveGame + Games.Current + S.ProfilesOn + S.Profiles.Count + Engine.TrialRunning + S.AutoLayouts + Layouts.Data.Auto.Count + Layouts.Data.Named.Count
                 + NightWanted + S.NightScheduled + S.NightFrom + S.NightTo + S.NightKelvin + (Journal.Current.Gamma == null ? 0 : Journal.Current.Gamma.Count) + OnlyKeep + string.Join(",", Keys.Values) + string.Join(",", TakenKeys) + hostedByHub + Look.IsLight + exiting
                 + S.FadeMs + S.Step + string.Join(",", S.Presets.Select(p => p.Name)) + S.LastPreset + S.AutoBrightness + S.SunPlace + S.DayLevel + S.NightLevel + AutoPausedForGame + AutoHoldUntil + S.AppRules.Count(r => r.On) + S.Osd + string.Join(",", Mons.Select(m => TempFor(m)))
-                + S.TempFollowsSun + S.TempEvening + SunTempPausedForGame + S.TintFadeSec + S.AmbientOn + (int)Math.Round(LuxNow) + string.Join(",", S.SunCurves.Select(kv => kv.Key + MonitorCurves.Text(kv.Value)));   // 1.5
+                + S.TempFollowsSun + S.TempEvening + SunTempPausedForGame + S.TintFadeSec + S.AmbientOn + (int)Math.Round(LuxNow) + string.Join(",", S.SunCurves.Select(kv => kv.Key + MonitorCurves.Text(kv.Value)))   // 1.5
+                + string.Join(",", S.TempEveningOwn.Select(kv => kv.Key + kv.Value));   // 1.6
             if (!force && key == lastStatus) return; lastStatus = key;
             if (statusSoon == null) { statusSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; statusSoon.Tick += (s, e) => { statusSoon.Stop(); var json = StatusJson(); new Thread(() => Family.WriteStatus(json)) { IsBackground = true }.Start(); }; }
             statusSoon.Stop(); statusSoon.Start();

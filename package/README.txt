@@ -1,9 +1,17 @@
-HALLOW DISPLAY 1.5.1 - monitors done right on Windows 11
+HALLOW DISPLAY 1.6 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.6
+- Switch a monitor's input from the tray flyout: each monitor that lists its inputs shows them as chips. Picking one asks
+  first, on a screen that will still show the PC, and says how to come back (the monitor's own input / source button).
+- Input hotkeys (Settings > Hotkeys, none set at first): one per monitor and input. Every press asks first the same way, and
+  they do nothing while a game runs.
+- Evening colour per monitor (Night & colour > Colour follows the sun): give a monitor its own evening colour. By default
+  every monitor keeps using the shared one, so nothing changes until you pick "Own".
 
 NEW IN 1.5.1
 - Hallow's own dialogs instead of Windows' plain message boxes: deleting a game profile, the update prompt and error

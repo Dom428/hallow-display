@@ -135,6 +135,21 @@ namespace HallowDisplay
             var t = daylight < 0 ? 1 : daylight > 1 ? 1 : daylight;
             return ColourTemp.Clamp((int)Math.Round(night + (own - night) * t));
         }
+        // 1.6: a monitor's evening colour - its own when it has one, else the shared one
+        public static int Evening(Dictionary<string, int> own, string monitorId, int shared)
+        {
+            int k; if (own != null && monitorId != null && own.TryGetValue(monitorId, out k) && k > 0) return Clamp(k);
+            return shared <= 0 ? 4500 : Clamp(shared);
+        }
+        public static int Clamp(int k) { return Math.Min(ColourTemp.Neutral, ColourTemp.Clamp(k)); }
+        // older settings (none), odd values (kept 3000-6500 K), empty ids
+        public static Dictionary<string, int> FixEvenings(Dictionary<string, int> d)
+        {
+            var o = new Dictionary<string, int>();
+            if (d == null) return o;
+            foreach (var kv in d) if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value > 0) o[kv.Key] = Clamp(kv.Value);
+            return o;
+        }
     }
 
     // ---- fading the ramps
@@ -219,12 +234,22 @@ namespace HallowDisplay
             bool changed = false;
             foreach (var m in Mons)
             {
-                var k = SunColour.Kelvin(d, OwnTemp(m), S.TempEvening); int had;
+                var k = SunColour.Kelvin(d, OwnTemp(m), EveningFor(m)); int had;   // 1.6: each monitor's own evening colour (or the shared one)
                 if (!sunTemp.TryGetValue(m.Id, out had) || had != k) { sunTemp[m.Id] = k; changed = true; }
             }
             if (changed) { ApplyNight(false); RefreshViews(); WriteStatus(false); }
         }
         public void SetTempFollowsSun(bool on) { S.TempFollowsSun = on; S.Save(); UpdateSunTemp(true); RefreshViews(); WriteStatus(false); }
+        // 1.6: per-monitor evening colour (a duplicated screen shares its picture's ramp, so the Windows monitor it hangs off counts)
+        public int EveningFor(Monitor m) { return SunColour.Evening(S.TempEveningOwn, m == null ? null : (m.CloneOf ?? m).Id, S.TempEvening); }
+        public bool OwnEvening(Monitor m) { return m != null && S.TempEveningOwn.ContainsKey((m.CloneOf ?? m).Id); }
+        // kelvin = its own evening colour; 0 = back to the shared one
+        public void SetEvening(Monitor m, int kelvin)
+        {
+            if (m == null) return; var id = (m.CloneOf ?? m).Id;
+            if (kelvin <= 0) S.TempEveningOwn.Remove(id); else S.TempEveningOwn[id] = SunColour.Clamp(kelvin);
+            S.Save(); UpdateSunTemp(true); WriteStatus(false);
+        }
         public string SunTempText()
         {
             if (!S.TempFollowsSun) return "Off";
