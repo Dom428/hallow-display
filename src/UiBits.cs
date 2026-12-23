@@ -58,6 +58,9 @@ namespace HallowDisplay
         {
             double k = 96.0 / Math.Max(96, Native.GetDpiForSystem());
             var b = m.Bounds; Left = (b.X + b.W / 2) * k - Width / 2; Top = (b.Y + b.H / 2) * k - 120;
+            // 1.7: then in real pixels at that monitor's own DPI
+            Func<int, int, double, PxPoint> at = (w, h, sc) => Dpi.AboveCentre(b, w, h, sc);
+            Loaded += (s, e) => Dpi.Place(this, b, at); Dpi.Keep(this, () => b, at);
         }
     }
 
@@ -76,6 +79,7 @@ namespace HallowDisplay
             WinFlags.NoActivate(this, false);
             SourceInitialized += (s, e) => Place();
             Loaded += (s, e) => Place();
+            DpiChanged += (s, e) => Dispatcher.BeginInvoke(new Action(Place));   // 1.7: WPF resizes a window for a new DPI - cover the monitor again
             MouseDoubleClick += (s, e) => { if (off != null) off(); };
         }
         void Place() { var h = new WindowInteropHelper(this).Handle; if (h != IntPtr.Zero) SetWindowPos(h, new IntPtr(-1), px.X, px.Y, px.W, px.H, 0x0010 | 0x0040); }   // HWND_TOPMOST, SWP_NOACTIVATE | SWP_SHOWWINDOW

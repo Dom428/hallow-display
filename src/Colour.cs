@@ -121,6 +121,7 @@ namespace HallowDisplay
             UpdateLayout();
             var p = OsdModel.Place(SystemParameters.WorkArea, new Size(ActualWidth, ActualHeight), 8);
             Left = p.X; Top = p.Y;
+            var work = Dpi.TrayWork(); Dpi.Place(this, work, (w, h, k) => Dpi.Corner(work, w, h, Dpi.Px(8, k)));   // 1.7: real pixels, that monitor's DPI
             hide.Stop(); hide.Start();
         }
     }

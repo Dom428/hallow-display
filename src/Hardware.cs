@@ -73,6 +73,8 @@ namespace HallowDisplay
         public VcpInfo Vcp;
         public bool CanVolume, CanInput, CanColorPreset;
         public int Volume = -1, VolumeMax = 100, Input = -1, ColorPreset = -1;
+        public bool CanSharpness, CanPictureMode;                       // 1.7: sharpness (0x87) and picture mode (0xDC), only where listed
+        public int Sharpness = -1, SharpnessMax = 100, PictureMode = -1;
         // 1.1: duplicate (clone) mode - one Windows monitor, several physical screens. The extra screens hang off the first one
         // (Clones) and get their own brightness slider; they share its picture, so modes, HDR, night tint and layouts stay with it.
         public Monitor CloneOf;
@@ -138,7 +140,7 @@ namespace HallowDisplay
         public double GammaLimit = 1.0;   // the warmest tint (0..1 of the requested strength) this fake "Windows" accepts
         public string Caps;               // 1.1: the made-up MCCS capabilities string (null = none)
         public Dictionary<byte, int> Vcp = new Dictionary<byte, int>();   // raw values of the other VCP codes (input, volume, colour preset)
-        public int VolumeMax = 100;
+        public int VolumeMax = 100, SharpnessMax = 10;   // 1.7: sharpness answers 0-10 like many real monitors
     }
 
     public class FakeDisplay : IDisplayHardware
@@ -161,7 +163,7 @@ namespace HallowDisplay
             f.Add(new Monitor { Id = "DEL-41A8-93be", Name = "DELL S2721DGF", Device = @"\\.\DISPLAY2", Connection = "DisplayPort",
                 Bounds = new PxRect(2560, -160, 2560, 1440), Work = new PxRect(2560, -160, 2560, 1392), Mode = new DisplayMode(2560, 1440, 165) },
                 new FakeMonitorState { Ddc = true, HdrOk = true, Brightness = 65, Contrast = 75, Modes = ModesOf(new[] { "2560x1440", "1920x1080", "1600x900", "1280x720" }, new[] { 60, 120, 144, 165 }),
-                    Caps = DellCaps, Vcp = new Dictionary<byte, int> { { 0x60, 0x0F }, { 0x62, 30 }, { 0x14, 0x05 } } });
+                    Caps = DellCaps, Vcp = new Dictionary<byte, int> { { 0x60, 0x0F }, { 0x62, 30 }, { 0x14, 0x05 }, { 0x87, 5 }, { 0xDC, 0x05 } } });
             f.Add(new Monitor { Id = "GSM-7726-0d4f", Name = "LG TV SSCR2", Device = @"\\.\DISPLAY3", Connection = "HDMI",
                 Bounds = new PxRect(-1920, 200, 1920, 1080), Work = new PxRect(-1920, 200, 1920, 1032), Mode = new DisplayMode(1920, 1080, 60) },
                 new FakeMonitorState { Ddc = false, NoDdcReason = "It didn't answer DDC/CI. TVs usually don't; on a monitor, turn DDC/CI on in its own menu - some docks and adapters block it.", ContrastOk = false, PowerOk = false, HdrOk = true,
@@ -169,7 +171,7 @@ namespace HallowDisplay
             return f;
         }
         // a made-up capabilities string in the style real monitors send (no space after "60(...)" - like the ZOWIE XL2540K)
-        public const string DellCaps = "(prot(monitor)type(LCD)model(S2721DGF)cmds(01 02 03 07 0C E3 F3)vcp(02 04 05 08 10 12 14(04 05 08 0B) 16 18 1A 60(0F 11 12)62 AC AE B6 C6 C8 D6(01 04 05) DC(00 03 05) DF FD)mswhql(1)mccs_ver(2.1))";
+        public const string DellCaps = "(prot(monitor)type(LCD)model(S2721DGF)cmds(01 02 03 07 0C E3 F3)vcp(02 04 05 08 10 12 14(04 05 08 0B) 16 18 1A 60(0F 11 12)62 87 AC AE B6 C6 C8 D6(01 04 05) DC(00 03 05) DF FD)mswhql(1)mccs_ver(2.1))";
         // 1.1: Three() plus a second physical monitor duplicating (clone mode) the DELL - one Windows monitor, two screens
         public static FakeDisplay WithClone()
         {
@@ -221,7 +223,7 @@ namespace HallowDisplay
         }
         public int ReadVcp(Monitor m, byte code, out int max)
         {
-            var s = S(m); max = code == 0x62 ? s.VolumeMax : 0xFF; int v;
+            var s = S(m); max = code == 0x62 ? s.VolumeMax : code == 0x87 ? s.SharpnessMax : 0xFF; int v;
             if (!s.Ddc || m.Vcp == null || !m.Vcp.Has(code)) return -1;
             return s.Vcp.TryGetValue(code, out v) ? v : -1;
         }

@@ -24,7 +24,7 @@ namespace HallowDisplay.Tests
             Ok = ok;
             Ids(); HostPick(); Question(); Placement(); SwitchOnController(); Hotkey(); FlyoutInputs(); SettingsRows();
             EveningMaths(); EveningSettings(); EveningOnController(); EveningPipeStatus(); EveningPage(); Source();
-            Ok(HallowDisplay.Program.Version == "1.6" && typeof(HallowDisplay.Program).Assembly.GetName().Version.ToString() == "1.6.0.0", "version 1.6 (1.6.0.0)");
+            // the version check moved to Tests17.cs (1.7)
             Del();
         }
         static void Del()

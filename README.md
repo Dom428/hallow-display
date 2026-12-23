@@ -5,6 +5,27 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.7
+
+- **Per-app rules for programs that aren't running** (Layouts > Per-app rules): type the program's name (`discord`,
+  `Discord.exe`) or **Choose .exe...** to pick its file - it doesn't have to be open. Only the name is kept; the file is never
+  opened or started. Shortcuts (`.lnk`), `.bat` / `.msi` files, folders and wildcards are refused with the reason under the
+  field. A rule for a program that isn't open says *not open now - waits for it* and works the first time it opens. Programs
+  open now are still one click away as quiet chips (*Open now*). Enter in the name box adds the rule. Pipe `rules list`,
+  `rules add <program> <monitor> [place]`, `rules remove <program>`.
+- **Sharp on every monitor (per-monitor DPI)**: the exe now carries an app manifest (PerMonitorV2) and WPF scales each window
+  to the monitor it's on, so the window, the tray flyout, the OSD and the dialogs are drawn at 125 %, 150 %, 200 % ... instead
+  of being stretched, and re-scale when moved to a monitor with another scale. The flyout, OSD and notice are placed **in real
+  pixels next to the tray** (on the monitor with the taskbar), and the input-switch question and the 15-second test are
+  **centred in real pixels on their monitor at its own scale** - on mixed-DPI setups they no longer sit off-centre.
+- **Sharpness and picture mode** (Monitors page): a *Sharpness* slider (VCP 0x87) where the monitor lists it and answers with
+  its range, and a *Picture mode* list (VCP 0xDC: Standard, Movie, Games ... - only the modes it lists; the shop-window
+  *Demonstration* mode is never offered). Hidden on monitors that don't list them. The **maker's own codes** (0xE0-0xFF -
+  low blue light and similar settings often live there) are named under the monitor but **never written**: they differ from
+  maker to maker. Pipe `sharpness <monitor> <0-100>`, `picture <monitor> [<mode>]`; `caps` adds `sharpness`, `pictureModes`,
+  `makerCodes`; status.json per monitor `sharpness`, `sharpnessSupported`, `pictureMode`, `pictureModes`, `makerCodes`.
+  `--probe` (read only) lists them too.
+
 ## What's new in 1.6
 
 - **Switch a monitor's input from the tray flyout**: under each monitor that lists its inputs over DDC/CI (VCP 0x60) the
@@ -235,6 +256,8 @@ mode to Windows' settings.
 | `input <monitor>` / `input <monitor> <input> confirm` (1.1) | `ok {"monitor":2,"inputs":[{"value":"0F","name":"DisplayPort 1","current":true},...]}` / `ok {"monitor":2,"input":"HDMI 1"}` - without `confirm`, an error that says why |
 | `volume <monitor> <0-100>` / `contrast <monitor> <0-100>` / `colour <monitor> [<preset>]` / `caps <monitor>` (1.1) | `ok {"monitor":2,"volume":45}` ... `caps` = the listed VCP codes, inputs and presets (from the cache, no DDC traffic) |
 | `layout list` (1.1) / `rules apply` (1.1) | `ok {"layouts":[{"name":"Work",...}]}` / `ok {"moved":1,"skipped":0,"alreadyThere":2}` |
+| `rules list` / `rules add <program> <monitor> [keep\|max\|left\|right\|top\|bottom]` / `rules remove <program>` (1.7; the program doesn't have to be running, a name or an .exe path) | `ok {"rules":[{"program":"obs64","monitor":"LG TV SSCR2","monitorId":"...","place":"max","on":true,"running":false}],"on":true}` / `ok {"program":"obs64","place":"left"}` / `ok {"removed":"obs64"}` |
+| `sharpness <monitor> <0-100>` / `picture <monitor> [<mode>]` (1.7, only where listed) | `ok {"monitor":2,"sharpness":60}` / `ok {"monitor":2,"pictureModes":[{"value":"00","name":"Standard","current":false},...]}` / `ok {"monitor":2,"pictureMode":"Movie"}` |
 | `profile apply [<game>]` / `profile restore` | `ok {"active":"ELDEN RING","problems":null}` / `ok {"restored":true,...}` |
 | `layout save [<name>]` / `layout restore [<name>]` | `ok {"saved":12,"name":null}` / `ok {"moved":9,"skipped":2,"alreadyThere":4,"notOpen":1}` |
 | `night on\|off` | `ok {"night":true}` |
@@ -252,7 +275,7 @@ mode to Windows' settings.
   `colourPresetSupported`; and `fadeMs`, `wheelStep`, `presets`, `lastPreset`, `auto {on, placeSet, level, dayLevel, nightLevel,
   pausedForGame, heldUntil}`, `appRules` (a count). 1.2 adds per monitor `colourTemp` (kelvin; `night` is now true only for the
   night tint, not for a colour temperature) and `osd`. 1.4 adds per monitor `iccProfile` and `sdrNits`. 1.5 adds per monitor `sunLevel` and `sunCurve`, in `auto` `source`, `sensorOn`, `sensor`
-  and `lux`, and `tempSun {on, active, eveningKelvin, pausedForGame}`, `tintFadeS`. 1.6 adds per monitor `eveningKelvin` and `eveningOwn`, and input hotkeys in `hotkeys`. **No window titles, programs or hashes** (not even the rules' programs).
+  and `lux`, and `tempSun {on, active, eveningKelvin, pausedForGame}`, `tintFadeS`. 1.6 adds per monitor `eveningKelvin` and `eveningOwn`, and input hotkeys in `hotkeys`. 1.7 adds per monitor `sharpness` (-1 = none), `sharpnessSupported`, `pictureMode`, `pictureModes` and `makerCodes`. **No window titles, programs or hashes** (not even the rules' programs - only the pipe's `rules list` names them, on this PC).
 - Hub's one tray icon (`tray-host`, `notify Display\t...`), `theme.json` mode + accent (own accent sky blue `#58A6FF`),
   crash reports in `%APPDATA%\HallowDisplay\crashes` (never sent), updates from `Dom428/hallow-display` releases (SHA-256
   checked, asks first; display changes are put back before installing).
@@ -320,7 +343,7 @@ mode to Windows' settings.
   settings also use the ramp - use one. "Cool" can't raise blue above full, so it lowers red and green a little instead: the
   picture gets a touch dimmer. Duplicated (clone) screens share one ramp. It isn't calibration - use a colorimeter and an ICC
   profile for accurate colour (Hallow Display keeps that curve underneath).
-- **OSD (1.2)** sits on the main monitor next to the tray (where the taskbar is) and uses the system DPI like the main window;
+- **OSD (1.2)** sits next to the tray on the monitor with the taskbar (1.7: placed in pixels at that monitor's own DPI);
   "full screen in front" is Windows' own notification state (busy / Direct3D full screen / presentation mode), so a borderless
   game Windows doesn't report as full screen may still see it.
 
@@ -334,8 +357,11 @@ mode to Windows' settings.
 - **Input switching** (1.1) takes the screen away: the monitor shows the other input (or "no signal"), the PC can no longer
   reach it over that cable, and only the monitor's own buttons bring it back. Windows may also treat it as unplugged and move
   windows. Inputs are only what the monitor lists; vendor-specific values (the ZOWIE XL2540K lists `0x13`) are shown by number,
-  not guessed. Some monitors list inputs they don't have, or ignore 0x60 writes. 1.6's question shows on another screen and is
-  centred there at the system DPI; on mixed-DPI setups it may sit off-centre.
+  not guessed. Some monitors list inputs they don't have, or ignore 0x60 writes. 1.6's question shows on another screen and
+  (1.7) is centred there in pixels at that screen's own DPI.
+- **Sharpness / picture mode** (1.7) only where listed; sharpness is a percent of the range the monitor answers with (often
+  0-10 or 0-4, so a few positions do the same). Picture modes are the standard MCCS names; a monitor may call them something
+  else in its own menu, and changing one may reset its brightness / contrast. The maker's own codes (0xE0-0xFF) are only listed.
 - **Volume / colour presets** (1.1) only where listed; volume needs speakers or a headphone jack on the monitor. A colour preset
   change may reset the monitor's own brightness / contrast (Hallow Display reads them again on "Check again").
 - **Follow the sun** (1.1): the built-in list has 131 cities - for anywhere else type coordinates. Times are computed for
@@ -343,6 +369,7 @@ mode to Windows' settings.
   1.5 adds a curve per monitor (an offset or its own levels).
 - **Per-app rules** (1.1) are applied once per window, ~1.5-3.5 s after it appears (rules are checked every 2 s, only while
   any rule is on). An app that repositions itself later wins; UWP / packaged apps may ignore placement (as for layouts).
+  1.7: a rule matches the program's exe name (a launcher that starts a differently named exe needs a rule for that one).
 - **Caps cache** (1.1): the first 1.1 start asks each DDC/CI monitor for its capabilities once more (1.0's cache didn't keep the
   whole string) - a second or two per monitor, off the UI thread.
 - **DDC writes wear EEPROM** on some cheap monitors (they save every change); the 150 ms throttle and coalescing keep the count
@@ -362,7 +389,9 @@ mode to Windows' settings.
   focus (Windows has no "maximize without activating"), which is why it never happens during a game.
 - **Only this screen** follows the pointer (1.2): with the keyboard only, the pointer's screen is the one used. Overlays can be covered by other "always on top" windows; the overlay doesn't turn the panel off (an
   OLED still shows black, not off) unless DDC standby is chosen.
-- The main window is WPF at the system DPI (sharp, but not re-scaled when dragged to a monitor with another scale).
+- **Per-monitor DPI** (1.7): every window re-scales when it moves to a monitor with another scale. Without the embedded manifest
+  (an old copy), Hallow Display still asks Windows for per-monitor v2 at start. The flyout picks the monitor with the taskbar;
+  a taskbar that auto-hides or sits on top is handled by Windows' work area, as before.
 
 ## Build and test
 

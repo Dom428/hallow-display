@@ -55,7 +55,24 @@ namespace HallowDisplay
                     Ask.SnapOver(mw, new AskSpec { Title = "Update Hallow Display", Text = "Install Hallow Display v1.5.2 now?\n\nIt downloads from GitHub, checks the file, and reopens by itself. Your settings, profiles and layouts are kept, and any display change it made is put back first.", Go = "Install now", Stay = "Not now" });
                     Snap.Save(mw, Path.Combine(dir, "dialog-update-" + tag + ".png"), wide, 760); Ask.SnapOff(mw);
                 }
+                // 1.7: per-app rules for programs that aren't open (a rule waiting for OBS), the "Open now" chips, a refused .lnk - normal and narrow
+                mw.Go("layouts"); Snap.Save(mw, Path.Combine(dir, "main-layouts-narrow-" + look + ".png"), 760, 0);
+                mw.Go("layouts"); mw.RuleProgramBox.Text = "C:\\Users\\Public\\Desktop\\OBS Studio.lnk"; mw.ShowRuleError(c.AddRule(mw.RuleProgramBox.Text, c.Mons[0], "keep"));
+                Snap.Save(mw, Path.Combine(dir, "main-rules-error-" + look + ".png"), 940, 0);
+                // 1.7: the monitors page and the flyout drawn at 125 / 150 / 200 % (what a per-monitor-DPI window shows on such a monitor)
+                foreach (var sc in new[] { 1.25, 1.5, 2.0 })
+                {
+                    var tag = (int)Math.Round(sc * 100) + "-" + look;
+                    mw.Go("monitors"); Snap.SaveScaled(mw, Path.Combine(dir, "dpi", "main-monitors-" + tag + ".png"), 940, 0, sc);
+                    var fs = new Flyout(c); Snap.SaveScaled(fs, Path.Combine(dir, "dpi", "flyout-" + tag + ".png"), Flyout.W, 0, sc); fs.Close();
+                }
                 mw.CloseForReal();
+                // 1.7: where the windows land on a made-up mixed-DPI desk (100 % / 150 % / 125 %), the taskbar on the main monitor and on the left one
+                foreach (var tray in new[] { 1, 0 })
+                {
+                    var map = new Window { Background = Ui.Res("Bg"), FontFamily = new System.Windows.Media.FontFamily("Segoe UI"), FontSize = 12.5, Foreground = Ui.Res("Text"), Content = DpiMap(tray) };
+                    Snap.Save(map, Path.Combine(dir, "dpi", "placement-tray-" + (tray == 1 ? "main" : "left") + "-" + look + ".png"), 900, 0); map.Close();
+                }
 
                 var ed = new ProfileEditor(c, c.S.Profiles["eldenring"], false);
                 Snap.Save(ed, Path.Combine(dir, "profile-editor-" + look + ".png"), 720, 0); ed.Close();
@@ -85,6 +102,42 @@ namespace HallowDisplay
                 Snap.Save(n, Path.Combine(dir, "notice-" + look + ".png"), 440, 0); n.Close();
             }
             Console.WriteLine("Snapshots in " + dir);
+        }
+
+        // 1.7: the mixed-DPI desk drawn small (1 : 9), every window where Dpi.Landings puts it, in pixels
+        static FrameworkElement DpiMap(int tray)
+        {
+            var desk = Dpi.Desk(tray); var lands = Dpi.Landings(desk, tray);
+            const double k = 1.0 / 9; int minX = desk.Min(d => d.Bounds.X), minY = desk.Min(d => d.Bounds.Y);
+            var cv = new System.Windows.Controls.Canvas { Width = (desk.Max(d => d.Bounds.Right) - minX) * k, Height = (desk.Max(d => d.Bounds.Bottom) - minY) * k };
+            foreach (var d in desk)
+            {
+                var b = new System.Windows.Controls.Border { Width = d.Bounds.W * k, Height = d.Bounds.H * k, Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(6), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1) };
+                var t = new System.Windows.Controls.TextBlock { Text = d.Name, FontSize = 11, Foreground = Ui.Res("Muted"), Margin = new Thickness(8, 6, 8, 0), TextWrapping = TextWrapping.Wrap };
+                b.Child = t;
+                System.Windows.Controls.Canvas.SetLeft(b, (d.Bounds.X - minX) * k); System.Windows.Controls.Canvas.SetTop(b, (d.Bounds.Y - minY) * k); cv.Children.Add(b);
+                if (!d.Work.Same(d.Bounds))
+                {
+                    var bar = new System.Windows.Controls.Border { Width = d.Bounds.W * k - 2, Height = (d.Bounds.Bottom - d.Work.Bottom) * k, Background = Ui.Res("PanelHi"), CornerRadius = new CornerRadius(0, 0, 6, 6) };
+                    System.Windows.Controls.Canvas.SetLeft(bar, (d.Bounds.X - minX) * k + 1); System.Windows.Controls.Canvas.SetTop(bar, (d.Work.Bottom - minY) * k - 1); cv.Children.Add(bar);
+                }
+            }
+            foreach (var l in lands)
+            {
+                var r = new System.Windows.Controls.Border { Width = l.Rect.W * k, Height = l.Rect.H * k, Background = Pal.Tint(70, Accent.Hex), BorderBrush = Accent.Brush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3) };
+                r.Child = new System.Windows.Controls.TextBlock { Text = l.What == "Tray flyout" ? "Flyout" : "Question", FontSize = 9.5, Foreground = Ui.Res("Text"), Margin = new Thickness(4, 2, 2, 0) };
+                System.Windows.Controls.Canvas.SetLeft(r, (l.Rect.X - minX) * k); System.Windows.Controls.Canvas.SetTop(r, (l.Rect.Y - minY) * k); cv.Children.Add(r);
+            }
+            var sp = new System.Windows.Controls.StackPanel { Margin = new Thickness(24, 20, 24, 24) };
+            sp.Children.Add(new System.Windows.Controls.TextBlock { Text = "Per-monitor DPI - where the windows land", FontSize = 16, FontWeight = FontWeights.SemiBold });
+            sp.Children.Add(Ui.Small("Made-up desk, taskbar on the " + (tray == 1 ? "main" : "left") + " monitor. Each window is sized at the scale of the monitor it lands on and placed in real pixels: the flyout next to the tray, the input question centred on each other monitor."));
+            var holder = new System.Windows.Controls.Border { Margin = new Thickness(0, 16, 0, 0), Child = cv, HorizontalAlignment = HorizontalAlignment.Left };
+            sp.Children.Add(holder);
+            var legend = new System.Windows.Controls.StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            foreach (var l in lands)
+                legend.Children.Add(new System.Windows.Controls.TextBlock { Text = l.What + " on " + desk[l.Monitor].Name.Split('-')[0].Trim() + " (" + (int)Math.Round(desk[l.Monitor].Scale * 100) + " %): " + l.Rect.W + " x " + l.Rect.H + " px at " + l.Rect.X + ", " + l.Rect.Y, FontSize = 12, Margin = new Thickness(0, 2, 0, 0) });
+            sp.Children.Add(legend);
+            return sp;
         }
 
         // a controller on fake hardware with made-up profiles, layouts and a game running (memory only - never saved)
@@ -135,6 +188,7 @@ namespace HallowDisplay
             c.AutoTick(true);
             c.S.AppRules.Add(new AppRule { Process = "discord", MonitorId = dell, MonitorName = "DELL S2721DGF", Place = "left" });
             c.S.AppRules.Add(new AppRule { Process = "spotify", MonitorId = tv, MonitorName = "LG TV SSCR2", Place = "keep", On = false });
+            c.S.AppRules.Add(new AppRule { Process = "obs64", MonitorId = lap, MonitorName = "Built-in display", Place = "max" });   // 1.7: a program that isn't open - the rule waits for it
             c.LastRuleResult = "Per-app rules: 1 window moved.";
             return c;
         }

@@ -77,7 +77,9 @@ namespace HallowDisplay
                 w.Topmost = true; w.SizeToContent = SizeToContent.WidthAndHeight; w.WindowStartupLocation = WindowStartupLocation.Manual;
                 var b = s.On.Bounds; double k = 96.0 / Math.Max(96, Native.GetDpiForSystem());
                 w.Left = b.X * k + 40; w.Top = b.Y * k + 40;
-                w.SizeChanged += (o, e) => { var p = InputSwitch.CentreOn(b, k, w.ActualWidth, w.ActualHeight); w.Left = p.X; w.Top = p.Y; };
+                // 1.7: centred in real pixels on that monitor, at its own DPI (it may differ from the main monitor's)
+                Func<int, int, double, PxPoint> at = (ww, hh, sc) => Dpi.Centre(b, ww, hh);
+                w.Loaded += (o, e) => Dpi.Place(w, b, at); Dpi.Keep(w, () => b, at);
             }
             else
             {

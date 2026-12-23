@@ -34,6 +34,37 @@ namespace HallowDisplay
         }
         public static string Key(string process) { return GameWatcher.KeyOf(process ?? "") ?? (process ?? "").Trim().ToLowerInvariant(); }
 
+        // 1.7: a program typed by hand or picked as an .exe file (it doesn't have to be running): "discord", "Discord.exe",
+        // "C:\...\Discord.exe" or the same in quotes -> "discord". Only the name is kept - the file is never opened or started.
+        public static string ParseProgram(string text, out string error)
+        {
+            error = null;
+            var t = (text ?? "").Trim().Trim('"').Trim();
+            if (t.Length == 0) { error = "Type a program's name (like discord or discord.exe) or pick its .exe file"; return null; }
+            if (t.IndexOfAny(new[] { '*', '?', '<', '>', '|' }) >= 0) { error = "Just one program's name - no wildcards"; return null; }
+            var slash = Math.Max(t.LastIndexOf('\\'), t.LastIndexOf('/'));
+            var name = (slash >= 0 ? t.Substring(slash + 1) : t).Trim();
+            if (name.Length == 0) { error = "That's a folder - pick the program's .exe file"; return null; }
+            var dot = name.LastIndexOf('.');
+            if (dot > 0)
+            {
+                var ext = name.Substring(dot).ToLowerInvariant();
+                if (ext == ".exe") name = name.Substring(0, dot);
+                else if (ext == ".lnk" || ext == ".url" || ext == ".bat" || ext == ".cmd" || ext == ".msi" || ext == ".appref-ms") { error = "That's a " + ext + " file - pick the program's .exe (a shortcut's Properties show where it is)"; return null; }
+            }
+            name = name.Trim().TrimEnd('.');
+            if (name.Length == 0) { error = "Type a program's name (like discord or discord.exe) or pick its .exe file"; return null; }
+            if (name.Length > 80) { error = "That name is too long for a program"; return null; }
+            if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { error = "That isn't a program name Windows allows"; return null; }
+            return name.ToLowerInvariant();
+        }
+        // 1.7: programs that have a window open now (for the "Open now" chips and the "not running now" note on a rule)
+        public static List<string> OpenPrograms(List<WinRec> wins)
+        {
+            if (wins == null) return new List<string>();
+            return wins.Where(w => Layouts.Worth(w) && !string.IsNullOrEmpty(w.Process)).Select(w => Key(w.Process)).Where(k => k.Length > 0).Distinct().OrderBy(x => x).ToList();
+        }
+
         // where the window goes on the rule's monitor (normal rectangle) and whether to maximize it there
         public static PxRect Target(AppRule r, WinRec w, Monitor to, List<Monitor> mons, out bool maximize)
         {

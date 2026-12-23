@@ -25,6 +25,7 @@ namespace HallowDisplay.Tests
         [STAThread]
         public static int Main(string[] args)
         {
+            Dpi.Setup();   // 1.7: as Program.Main does, before any window (WPF per-monitor DPI)
             Dir = Path.Combine(Path.GetTempPath(), "HallowDisplayTest" + Process.GetCurrentProcess().Id);
             Environment.SetEnvironmentVariable("HALLOW_DISPLAY_TESTDIR", Dir);
             Environment.SetEnvironmentVariable("HALLOW_SYSTEM_LIGHT", "0");
@@ -43,6 +44,7 @@ namespace HallowDisplay.Tests
                 More15.All(Ok);   // tests\Tests15.cs (1.5)
                 More151.All(Ok);   // tests\Tests151.cs (1.5.1: the app's own dialogs)
                 More16.All(Ok);   // tests\Tests16.cs (1.6: input switching from the flyout / hotkeys, evening colour per monitor)
+                More17.All(Ok);   // tests\Tests17.cs (1.7: rules for programs not running, per-monitor DPI, sharpness / picture mode)
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Cleanup();

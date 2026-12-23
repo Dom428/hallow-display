@@ -56,6 +56,9 @@ namespace HallowDisplay
                     o.WriteLine("    VCP codes listed: " + string.Join(" ", m.Vcp.Codes));
                     o.WriteLine("    menu over DDC/CI: " + (m.CanInput ? "inputs " + string.Join(", ", Vcp.Inputs(m.Vcp).Select(i => i.Value)) + (m.Input > 0 ? " (now " + Vcp.InputName(m.Input) + ")" : "") : "no input list")
                         + (m.CanVolume ? ", volume " + m.Volume + "%" : ", no volume") + (m.CanColorPreset ? ", colour presets " + string.Join(", ", Vcp.ColorPresets(m.Vcp).Select(i => i.Value)) : ", no colour presets"));
+                    // 1.7: sharpness, picture modes and the maker's own codes (read only, like everything here)
+                    o.WriteLine("    picture over DDC/CI: " + (m.CanSharpness ? "sharpness " + m.Sharpness + "% (0-" + m.SharpnessMax + ")" : "no sharpness") + (m.CanPictureMode ? ", picture modes " + string.Join(", ", Vcp.PictureModes(m.Vcp).Select(i => i.Value)) + (m.PictureMode >= 0 ? " (now " + Vcp.PictureModeName(m.PictureMode) + ")" : "") : ", no picture modes")
+                        + (Vcp.MakerCodes(m.Vcp).Count > 0 ? ", maker's own codes " + string.Join(" ", Vcp.MakerCodes(m.Vcp)) : ", no maker codes"));
                 }
                 foreach (var cl in m.Clones) o.WriteLine("    also shown on (duplicate): " + cl.Name + "  [" + cl.Id + "]  physical monitor #" + (cl.PhysIndex + 1));
                 if (m.Via != "ddc" || ms > 6000) { if (ms > 6000) { ddcOk = false; o.WriteLine("    (slow answer - no more DDC/CI reads)"); } }

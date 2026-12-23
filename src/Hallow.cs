@@ -180,6 +180,7 @@ namespace HallowDisplay
             SetMessage(icon, msg);
             if (!IsVisible) Show(); UpdateLayout();
             var wa = SystemParameters.WorkArea; Left = wa.Right - ActualWidth - 18; Top = wa.Bottom - ActualHeight - 18;
+            var work = Dpi.TrayWork(); Dpi.Place(this, work, (w, h, k) => Dpi.Corner(work, w, h, Dpi.Px(18, k)));   // 1.7: real pixels, that monitor's DPI
             hide.Stop(); hide.Interval = TimeSpan.FromSeconds(seconds); hide.Start();
         }
         public void SetMessage(string icon, string msg)

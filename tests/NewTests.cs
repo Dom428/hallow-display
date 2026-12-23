@@ -168,7 +168,7 @@ namespace HallowDisplay.Tests
             Ok(dell.CanInput && dell.CanVolume && dell.CanColorPreset && dell.Input == 0x0F && dell.Volume == 30, "fake DELL: inputs, volume and colour presets from its capabilities string");
             Ok(!tv.CanInput && !tv.CanVolume && tv.Vcp == null && !lap.CanInput && lap.Vcp == null, "no DDC/CI (TV) or a laptop panel: no monitor-menu controls at all");
             f.Log.Clear();
-            Ok(!f.WriteVcp(dell, 0x60, 0x10) && !f.WriteVcp(dell, 0x60, 0x01) && !f.WriteVcp(dell, 0x87, 50) && f.Log.Count == 0, "unlisted input values / codes are refused before anything is sent");
+            Ok(!f.WriteVcp(dell, 0x60, 0x10) && !f.WriteVcp(dell, 0x60, 0x01) && !f.WriteVcp(dell, 0x8A, 50) && f.Log.Count == 0, "unlisted input values / codes are refused before anything is sent (1.7: 0x8A - the fake DELL lists sharpness 0x87 now)");
             Ok(f.WriteVcp(dell, 0x60, 0x11) && f.Log.Single() == "vcp DEL-41A8-93be 60=11", "a listed input is written (to the FAKE)");
         }
 

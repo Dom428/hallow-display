@@ -21,6 +21,42 @@ namespace HallowDisplay
     public static class Vcp
     {
         public const byte Brightness = 0x10, Contrast = 0x12, ColorPreset = 0x14, Input = 0x60, Volume = 0x62, Power = 0xD6;
+        public const byte Sharpness = 0x87, PictureMode = 0xDC;   // 1.7: MCCS sharpness (a range) and display application / picture mode (listed values)
+
+        // 1.7: MCCS 2.2 display application (0xDC) - the monitor's picture modes. Values it lists are offered; names only for the standard ones.
+        public static string PictureModeName(int v)
+        {
+            switch (v)
+            {
+                case 0x00: return "Standard"; case 0x01: return "Productivity"; case 0x02: return "Mixed"; case 0x03: return "Movie";
+                case 0x04: return "User"; case 0x05: return "Games"; case 0x06: return "Sports"; case 0x07: return "Professional";
+                case 0x08: return "Standard (less power)"; case 0x09: return "Standard (low power)"; case 0x0A: return "Demonstration"; case 0xF0: return "Dynamic contrast";
+            }
+            return "Mode 0x" + v.ToString("X2");
+        }
+        // picture modes the monitor lists (0xDC with values; Demonstration is left out - it's the shop-window mode). No values = nothing offered.
+        public static List<KeyValuePair<int, string>> PictureModes(VcpInfo v)
+        {
+            if (v == null || !v.Has(PictureMode)) return new List<KeyValuePair<int, string>>();
+            return v.ValuesOf(PictureMode).Where(x => x != 0x0A).Select(x => new KeyValuePair<int, string>(x, PictureModeName(x))).ToList();
+        }
+        // 1.7: the maker's own codes (0xE0-0xFF) the monitor lists - shown so you know they're there, never written: what they do isn't
+        // standard (the same code is low blue light on one monitor and something else on another), so guessing could change the wrong thing
+        public static List<string> MakerCodes(VcpInfo v)
+        {
+            if (v == null) return new List<string>();
+            return v.Codes.Where(c => { int n; return int.TryParse(c, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n) && n >= 0xE0 && n <= 0xFF; }).ToList();
+        }
+        public static int? ParsePictureMode(string text, VcpInfo v)
+        {
+            var listed = PictureModes(v); if (listed.Count == 0 || string.IsNullOrWhiteSpace(text)) return null;
+            var t = Regex.Replace(text.Trim().ToLowerInvariant(), "[\\s_()-]", "");
+            foreach (var kv in listed) if (Regex.Replace(kv.Value.ToLowerInvariant(), "[\\s_()-]", "") == t) return kv.Key;
+            if (t == "game") { var g = listed.Where(kv => kv.Key == 0x05).ToList(); if (g.Count > 0) return g[0].Key; }
+            var hex = t.StartsWith("0x") ? t.Substring(2) : t; int h;
+            if (hex.Length <= 2 && int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out h) && listed.Any(kv => kv.Key == h)) return h;
+            return null;
+        }
 
         public static VcpInfo Parse(string caps)
         {
@@ -98,7 +134,11 @@ namespace HallowDisplay
         public static void FillExtras(Monitor m, Func<byte, int[]> read)
         {
             m.CanVolume = m.CanInput = m.CanColorPreset = false; m.Volume = m.Input = m.ColorPreset = -1;
+            m.CanSharpness = m.CanPictureMode = false; m.Sharpness = m.PictureMode = -1;
             var v = m.Vcp; if (v == null || !v.Known) return;
+            // 1.7: sharpness only when listed AND it answers with a range; picture mode only when listed with values
+            if (v.Has(Sharpness)) { var r = Safe(read, Sharpness); if (r != null && r[1] > 0) { m.CanSharpness = true; m.SharpnessMax = r[1]; m.Sharpness = (int)Math.Round(Math.Min(r[0], r[1]) * 100.0 / r[1]); } }
+            if (PictureModes(v).Count > 0) { m.CanPictureMode = true; var r = Safe(read, PictureMode); m.PictureMode = r == null ? -1 : r[0] & 0xFF; }
             if (v.Has(Volume)) { var r = Safe(read, Volume); if (r != null && r[1] > 0) { m.CanVolume = true; m.VolumeMax = r[1]; m.Volume = (int)Math.Round(Math.Min(r[0], r[1]) * 100.0 / r[1]); } }
             if (Inputs(v).Count > 0) { m.CanInput = true; var r = Safe(read, Input); m.Input = r == null ? -1 : r[0] & 0xFF; }   // some monitors put junk in the high byte
             if (ColorPresets(v).Count > 0) { m.CanColorPreset = true; var r = Safe(read, ColorPreset); m.ColorPreset = r == null ? -1 : r[0] & 0xFF; }
@@ -112,6 +152,8 @@ namespace HallowDisplay
             if (!v.Has(code)) return "the monitor doesn't list VCP 0x" + code.ToString("X2");
             if (code == Input && !Inputs(v).Any(kv => kv.Key == value)) return "the monitor doesn't list input 0x" + value.ToString("X2");
             if (code == ColorPreset && !ColorPresets(v).Any(kv => kv.Key == value)) return "the monitor doesn't list colour preset 0x" + value.ToString("X2");
+            if (code == PictureMode && !PictureModes(v).Any(kv => kv.Key == value)) return "the monitor doesn't list picture mode 0x" + value.ToString("X2");
+            if (code >= 0xE0) return "VCP 0x" + code.ToString("X2") + " is the maker's own - Hallow Display doesn't change those";   // 1.7: never written, only listed
             if (code == Power && v.ValuesOf(Power).Count > 0 && !v.ValuesOf(Power).Contains(value)) return "the monitor doesn't list power value 0x" + value.ToString("X2");
             return null;
         }

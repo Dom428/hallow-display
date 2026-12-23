@@ -37,6 +37,9 @@ namespace HallowDisplay
             Show(); UpdateLayout();
             var wa = SystemParameters.WorkArea;
             Left = wa.Right - ActualWidth - 12; Top = wa.Bottom - ActualHeight - 12;
+            // 1.7: in real pixels next to the tray, at the DPI of the monitor the taskbar is on (and again when it grows or changes DPI)
+            var work = Dpi.TrayWork(); Func<int, int, double, PxPoint> at = (w, h, k) => Dpi.Corner(work, w, h, Dpi.Px(12, k));
+            Dpi.Place(this, work, at); Dpi.Keep(this, () => work, at, true);
             Activate();
         }
 

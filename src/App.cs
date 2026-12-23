@@ -21,20 +21,20 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Display")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Monitors done right: brightness, game profiles, window layouts, night mode")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 
 namespace HallowDisplay
 {
     public static class Program
     {
-        public const string Version = "1.6";
+        public const string Version = "1.7";
         [STAThread]
         public static int Main(string[] args)
         {
             int ci = Array.IndexOf(args, "--cmd");
             if (ci >= 0) return Family.RunCmd(ci + 1 < args.Length ? string.Join(" ", args.Skip(ci + 1)) : "");
-            try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }   // per-monitor v2: real pixels everywhere
+            Dpi.Setup();   // per-monitor v2: real pixels everywhere, and (1.7) WPF windows drawn sharp at each monitor's own DPI
             if (args.Contains("--probe")) return Probe.Run(Family.ConsoleOut());
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { Crash.Write(e.ExceptionObject as Exception, "app"); Environment.Exit(1); };
             System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, e) => { Crash.Write(e.Exception, "background task"); e.SetObserved(); };
@@ -215,6 +215,7 @@ namespace HallowDisplay
                 m.NoBrightnessReason = old.NoBrightnessReason; m.Brightness = old.Brightness; m.Contrast = old.Contrast; m.Probed = true;
                 m.Vcp = old.Vcp; m.CanVolume = old.CanVolume; m.CanInput = old.CanInput; m.CanColorPreset = old.CanColorPreset;
                 m.Volume = old.Volume; m.VolumeMax = old.VolumeMax; m.Input = old.Input; m.ColorPreset = old.ColorPreset;
+                m.CanSharpness = old.CanSharpness; m.CanPictureMode = old.CanPictureMode; m.Sharpness = old.Sharpness; m.SharpnessMax = old.SharpnessMax; m.PictureMode = old.PictureMode;
                 if (old.Native != null && m.Native == null) m.Native = old.Native;
             }
             NameAll(list);
@@ -264,6 +265,8 @@ namespace HallowDisplay
                 case 'v': return Hw.WriteVcp(m, Vcp.Volume, (int)Math.Round(v * Math.Max(1, m.VolumeMax) / 100.0));
                 case 'k': return Hw.WriteVcp(m, Vcp.ColorPreset, v);
                 case 'i': return Hw.WriteVcp(m, Vcp.Input, v);
+                case 's': return Hw.WriteVcp(m, Vcp.Sharpness, (int)Math.Round(v * Math.Max(1, m.SharpnessMax) / 100.0));   // 1.7
+                case 'p': return Hw.WriteVcp(m, Vcp.PictureMode, v);
             }
             return false;
         }
@@ -302,6 +305,14 @@ namespace HallowDisplay
             if (m == null || !m.CanColorPreset) return "no colour presets listed for this monitor";
             var why = Vcp.WriteRefusal(m.Vcp, Vcp.ColorPreset, value); if (why != null) return why;
             m.ColorPreset = value; if (pump != null) pump.Request("k:" + m.Id, value); return null;
+        }
+        // 1.7: sharpness (percent of the monitor's own range) and picture mode (a value it lists) - same throttle, same listed-only rule
+        public void SetSharpness(Monitor m, int v) { if (m == null || !m.CanSharpness) return; v = Math.Max(0, Math.Min(100, v)); m.Sharpness = v; if (pump != null) pump.Request("s:" + m.Id, v); WriteStatus(false); }
+        public string SetPictureMode(Monitor m, int value)
+        {
+            if (m == null || !m.CanPictureMode) return "no picture modes listed for this monitor";
+            var why = Vcp.WriteRefusal(m.Vcp, Vcp.PictureMode, value); if (why != null) return why;
+            m.PictureMode = value; if (pump != null) pump.Request("p:" + m.Id, value); WriteStatus(false); return null;
         }
         // input switching: the screen goes away, so callers confirm first (the window asks; the pipe needs the word "confirm")
         public string SwitchInput(Monitor m, int value)
@@ -444,7 +455,7 @@ namespace HallowDisplay
         }
         public string AddRule(string process, Monitor m, string place)
         {
-            var k = AppRules.Key(process); if (string.IsNullOrEmpty(k)) return "Pick a program";
+            string perr; var k = AppRules.ParseProgram(process, out perr); if (k == null) return perr;   // 1.7: typed, picked as an .exe, or open now
             if (m == null) return "Pick a monitor";
             if (IsGameProcess(k)) return k + " is a game - games are never moved";
             if (k == "hallowdisplay") return "Hallow Display's own windows are never moved";
@@ -452,6 +463,7 @@ namespace HallowDisplay
             S.AppRules.Add(new AppRule { Process = k, MonitorId = m.Id, MonitorName = m.Short, Place = AppRules.Places.Contains(place) ? place : "keep", On = true });
             S.Save(); UpdateRulesTimer(); WriteStatus(false); return null;
         }
+        public List<WinRec> SafeWindows() { try { return Wins.List(); } catch { return new List<WinRec>(); } }
         public void RemoveRule(AppRule r) { S.AppRules.Remove(r); S.Save(); UpdateRulesTimer(); WriteStatus(false); }
 
         // ================================================================ display changes: debounce, then layouts / night / names
@@ -959,9 +971,10 @@ namespace HallowDisplay
                 if (err != null) return "error " + err;
                 return Ok(new Dictionary<string, object> { { "auto", on }, { "level", level }, { "text", text } });
             }
-            if (cmd == "input" || cmd == "volume" || cmd == "contrast" || cmd == "colour" || cmd == "color" || cmd == "caps")
+            if (cmd == "input" || cmd == "volume" || cmd == "contrast" || cmd == "colour" || cmd == "color" || cmd == "caps" || cmd == "sharpness" || cmd == "picture")
             {
                 // input <monitor> [<input> confirm] | volume <monitor> <0-100> | contrast <monitor> <0-100> | colour <monitor> <preset> | caps <monitor>
+                // 1.7: sharpness <monitor> <0-100> | picture <monitor> [<mode>]
                 if (arg == "") return "error use " + cmd + " <monitor> ...";
                 string err = null; Dictionary<string, object> reply = null;
                 if (!OnUi(() =>
@@ -971,7 +984,16 @@ namespace HallowDisplay
                     {
                         reply = MonRef(m, "vcp", m.Vcp == null ? new List<string>() : m.Vcp.Codes.ToList());
                         reply["inputs"] = Choices(Vcp.Inputs(m.Vcp), m.Input); reply["volume"] = m.CanVolume; reply["contrast"] = m.CanContrast;
-                        reply["colourPresets"] = Choices(Vcp.ColorPresets(m.Vcp), m.ColorPreset); return;
+                        reply["colourPresets"] = Choices(Vcp.ColorPresets(m.Vcp), m.ColorPreset);
+                        reply["sharpness"] = m.CanSharpness; reply["pictureModes"] = Choices(Vcp.PictureModes(m.Vcp), m.PictureMode); reply["makerCodes"] = Vcp.MakerCodes(m.Vcp); return;   // 1.7
+                    }
+                    if (cmd == "picture")
+                    {
+                        if (!m.CanPictureMode) { err = m.Short + " doesn't list picture modes over DDC/CI (VCP 0xDC)"; return; }
+                        if (parts.Length == 2) { reply = MonRef(m, "pictureModes", Choices(Vcp.PictureModes(m.Vcp), m.PictureMode)); return; }
+                        var want = Vcp.ParsePictureMode(string.Join(" ", parts.Skip(2)), m.Vcp);
+                        if (want == null) { err = "not a picture mode " + m.Short + " lists (" + string.Join(", ", Vcp.PictureModes(m.Vcp).Select(i => i.Value)) + ")"; return; }
+                        err = SetPictureMode(m, want.Value); if (err == null) reply = MonRef(m, "pictureMode", Vcp.PictureModeName(want.Value)); return;
                     }
                     if (cmd == "input")
                     {
@@ -992,6 +1014,7 @@ namespace HallowDisplay
                     }
                     int v; if (parts.Length < 3 || !int.TryParse(parts[2].TrimEnd('%'), out v) || v < 0 || v > 100) { err = "use " + cmd + " <monitor> <0-100>"; return; }
                     if (cmd == "volume") { if (!m.CanVolume) { err = m.Short + " doesn't list volume (VCP 0x62)"; return; } SetVolume(m, v); reply = MonRef(m, "volume", v); }
+                    else if (cmd == "sharpness") { if (!m.CanSharpness) { err = m.Short + " doesn't list sharpness (VCP 0x87)"; return; } SetSharpness(m, v); reply = MonRef(m, "sharpness", v); }
                     else { if (!m.CanContrast) { err = m.Short + " has no contrast control"; return; } SetContrast(m, v); reply = MonRef(m, "contrast", v); }
                 })) return "error busy";
                 if (err != null) return "error " + Family.OneLine(err);
@@ -999,7 +1022,35 @@ namespace HallowDisplay
             }
             if (cmd == "rules")
             {
-                if (arg != "apply") return "error use rules apply";
+                // 1.7: rules list | rules add <program> <monitor> [keep|max|left|right|top|bottom] | rules remove <program>
+                if (arg == "list")
+                {
+                    List<object> l = null;
+                    if (!OnUi(() => { var open = AppRules.OpenPrograms(SafeWindows()); l = S.AppRules.OrderBy(r => r.Process).Select(r => (object)new Dictionary<string, object> { { "program", r.Process }, { "monitor", r.MonitorName }, { "monitorId", r.MonitorId }, { "place", r.Place }, { "on", r.On }, { "running", open.Contains(r.Process) } }).ToList(); })) return "error busy";
+                    return Ok(new Dictionary<string, object> { { "rules", l }, { "on", S.AppRulesOn } });
+                }
+                if (arg == "add")
+                {
+                    if (parts.Length < 4) return "error use rules add <program> <monitor> [keep|max|left|right|top|bottom]";
+                    var place = parts.Length > 4 ? parts[4].ToLowerInvariant() : "keep";
+                    if (!AppRules.Places.Contains(place)) return "error the place is one of " + string.Join(", ", AppRules.Places);
+                    string err = null, key = null;
+                    if (!OnUi(() =>
+                    {
+                        var m = FindMonitor(parts[3]); if (m == null || m.CloneOf != null) { err = "no monitor \"" + parts[3] + "\""; return; }
+                        err = AddRule(parts[2], m, place); if (err == null) { string e2; key = AppRules.ParseProgram(parts[2], out e2); }
+                    })) return "error busy";
+                    if (err != null) return "error " + Family.OneLine(err);
+                    return Ok(new Dictionary<string, object> { { "program", key }, { "place", place } });
+                }
+                if (arg == "remove")
+                {
+                    if (parts.Length < 3) return "error use rules remove <program>";
+                    string e3; var key = AppRules.ParseProgram(parts[2], out e3); if (key == null) return "error " + Family.OneLine(e3);
+                    bool had = false; if (!OnUi(() => { var r = S.AppRules.FirstOrDefault(x => x.Process == key); had = r != null; if (had) RemoveRule(r); })) return "error busy";
+                    return had ? Ok(new Dictionary<string, object> { { "removed", key } }) : "error no rule for " + key;
+                }
+                if (arg != "apply") return "error use rules apply, rules list, rules add <program> <monitor> [place] or rules remove <program>";
                 LayoutPlan plan = null; if (!OnUi(() => plan = ApplyRulesNow())) return "error busy";
                 if (plan == null) return "error " + (LastRuleResult ?? "couldn't list windows");
                 return Ok(new Dictionary<string, object> { { "moved", plan.Moved }, { "skipped", plan.Skipped.Count }, { "alreadyThere", plan.AlreadyThere } });
@@ -1147,6 +1198,8 @@ namespace HallowDisplay
                 { "contrastSupported", m.CanContrast }, { "volume", m.CanVolume ? m.Volume : -1 }, { "volumeSupported", m.CanVolume },
                 { "inputSupported", m.CanInput }, { "input", m.CanInput && m.Input > 0 ? Vcp.InputName(m.Input) : null },
                 { "inputs", Vcp.Inputs(m.Vcp).Select(i => i.Value).ToList() }, { "colourPresetSupported", m.CanColorPreset },
+                { "sharpness", m.CanSharpness ? m.Sharpness : -1 }, { "sharpnessSupported", m.CanSharpness }, { "pictureMode", m.CanPictureMode && m.PictureMode >= 0 ? Vcp.PictureModeName(m.PictureMode) : null },
+                { "pictureModes", Vcp.PictureModes(m.Vcp).Select(i => i.Value).ToList() }, { "makerCodes", Vcp.MakerCodes(m.Vcp) },   // 1.7
                 { "iccProfile", m.CloneOf == null ? IccFor(m) : null }, { "sdrNits", m.CloneOf == null ? SdrFor(m) : -1 },   // 1.4
                 { "sunLevel", S.AutoBrightness && m.CanBrightness ? LevelFor(m) : -1 }, { "sunCurve", MonitorCurves.Text(CurveFor(m)) },   // 1.5
                 { "eveningKelvin", EveningFor(m.CloneOf ?? m) }, { "eveningOwn", S.TempEveningOwn.ContainsKey((m.CloneOf ?? m).Id) } }).ToList();   // 1.6
@@ -1176,7 +1229,8 @@ namespace HallowDisplay
                 + NightWanted + S.NightScheduled + S.NightFrom + S.NightTo + S.NightKelvin + (Journal.Current.Gamma == null ? 0 : Journal.Current.Gamma.Count) + OnlyKeep + string.Join(",", Keys.Values) + string.Join(",", TakenKeys) + hostedByHub + Look.IsLight + exiting
                 + S.FadeMs + S.Step + string.Join(",", S.Presets.Select(p => p.Name)) + S.LastPreset + S.AutoBrightness + S.SunPlace + S.DayLevel + S.NightLevel + AutoPausedForGame + AutoHoldUntil + S.AppRules.Count(r => r.On) + S.Osd + string.Join(",", Mons.Select(m => TempFor(m)))
                 + S.TempFollowsSun + S.TempEvening + SunTempPausedForGame + S.TintFadeSec + S.AmbientOn + (int)Math.Round(LuxNow) + string.Join(",", S.SunCurves.Select(kv => kv.Key + MonitorCurves.Text(kv.Value)))   // 1.5
-                + string.Join(",", S.TempEveningOwn.Select(kv => kv.Key + kv.Value));   // 1.6
+                + string.Join(",", S.TempEveningOwn.Select(kv => kv.Key + kv.Value))   // 1.6
+                + string.Join(",", Physical.Select(m => m.Sharpness + ":" + m.PictureMode));   // 1.7
             if (!force && key == lastStatus) return; lastStatus = key;
             if (statusSoon == null) { statusSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; statusSoon.Tick += (s, e) => { statusSoon.Stop(); var json = StatusJson(); new Thread(() => Family.WriteStatus(json)) { IsBackground = true }.Start(); }; }
             statusSoon.Stop(); statusSoon.Start();

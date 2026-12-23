@@ -1,9 +1,17 @@
-HALLOW DISPLAY 1.6 - monitors done right on Windows 11
+HALLOW DISPLAY 1.7 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+NEW IN 1.7
+- Per-app rules for programs that aren't open (Layouts page): type the program's name or pick its .exe file. The rule waits
+  and puts its window on your monitor the first time it opens. Only the name is kept - nothing is started.
+- Sharp on every monitor: windows, the tray flyout and the dialogs are drawn at each monitor's own scale (125 %, 150 % ...),
+  and the flyout and questions land in the right spot on setups that mix scales.
+- Sharpness and picture mode (Monitors page) on monitors that list them over DDC/CI; hidden on the others. The maker's own
+  settings (like low blue light) are named but left to the monitor's own menu.
 
 NEW IN 1.6
 - Switch a monitor's input from the tray flyout: each monitor that lists its inputs shows them as chips. Picking one asks

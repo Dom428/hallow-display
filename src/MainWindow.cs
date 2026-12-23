@@ -331,6 +331,8 @@ namespace HallowDisplay
                 sp.Children.Add(SliderRow("Brightness", m.Brightness, v => c.SetBrightness(m, v), m.Id, m.Via == "wmi" ? "Windows' brightness control for this built-in panel" : "DDC/CI (VCP 0x10)"));
                 if (m.CanContrast) sp.Children.Add(SliderRow("Contrast", m.Contrast, v => c.SetContrast(m, v), null, "DDC/CI (VCP 0x12)"));
                 if (m.CanVolume) sp.Children.Add(SliderRow("Volume", m.Volume, v => c.SetVolume(m, v), null, "The monitor's own speakers / headphone jack (VCP 0x62)"));
+                // 1.7: only when the monitor lists sharpness and answers with its range
+                if (m.CanSharpness) sp.Children.Add(SliderRow("Sharpness", m.Sharpness, v => c.SetSharpness(m, v), null, "The monitor's own sharpness (VCP 0x87, 0-" + m.SharpnessMax + " on the monitor) - its menu shows the same setting"));
             }
             else
             {
@@ -342,7 +344,7 @@ namespace HallowDisplay
                 return;
             }
             if (m.Via != "ddc") return;
-            var extras = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var extras = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) }; var extrasBelow = new List<FrameworkElement>();
             if (m.CanColorPreset)
             {
                 var presets = Vcp.ColorPresets(m.Vcp);
@@ -369,8 +371,29 @@ namespace HallowDisplay
                 };
                 extras.Children.Add(ip); extras.Children.Add(go);
             }
+            // 1.7: picture mode (VCP 0xDC) - the modes it lists
+            if (m.CanPictureMode)
+            {
+                var modes = Vcp.PictureModes(m.Vcp);
+                var pmRow = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+                pmRow.Children.Add(new TextBlock { Text = "Picture mode", Width = 100, VerticalAlignment = VerticalAlignment.Center });
+                var pm = new ComboBox { Style = Ui.St("Combo"), Width = 190, ItemsSource = modes.Select(x => x.Value).ToList(), ToolTip = "The monitor's own picture modes (VCP 0xDC) - only the ones it lists" };
+                System.Windows.Automation.AutomationProperties.SetName(pm, m.Short + " picture mode");
+                pm.SelectedIndex = modes.FindIndex(x => x.Key == m.PictureMode);
+                pm.SelectionChanged += (s, e) => { if (pm.SelectedIndex < 0 || modes[pm.SelectedIndex].Key == m.PictureMode) return; var err = c.SetPictureMode(m, modes[pm.SelectedIndex].Key); if (err != null) Ask.Fail(this, "Couldn't change the picture mode", err); };
+                pmRow.Children.Add(pm);
+                extrasBelow.Add(pmRow);
+            }
             if (extras.Children.Count > 0) sp.Children.Add(extras);
-            else if (m.Vcp != null && m.Vcp.Known) sp.Children.Add(Ui.Small("Its menu over DDC/CI lists no input, volume or colour preset controls."));
+            foreach (var e2 in extrasBelow) sp.Children.Add(e2);
+            if (extras.Children.Count == 0 && extrasBelow.Count == 0 && !m.CanSharpness && m.Vcp != null && m.Vcp.Known) sp.Children.Add(Ui.Small("Its menu over DDC/CI lists no input, volume, sharpness, picture mode or colour preset controls."));
+            // 1.7: the maker's own codes - named so you know they're there, never changed (low blue light and the like live here on some monitors)
+            var maker = Vcp.MakerCodes(m.Vcp);
+            if (maker.Count > 0)
+            {
+                var mk = Ui.Small("Also lists the maker's own " + (maker.Count == 1 ? "code " : "codes ") + string.Join(" ", maker.Select(x => "0x" + x)) + " (low blue light and similar settings often live there) - they differ from maker to maker, so Hallow Display leaves them to the monitor's own menu.");
+                mk.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(mk);
+            }
         }
         FrameworkElement SliderRow(string label, int value, Action<int> set, string id, string tip)
         {
@@ -681,7 +704,8 @@ namespace HallowDisplay
             var s = c.S; var rc = new StackPanel(); rc.Children.Add(Ui.Label("PER-APP RULES"));
             rc.Children.Add(Ui.Switch("Put an app's window on its monitor when it opens", s.AppRulesOn, v => { s.AppRulesOn = v; s.Save(); c.UpdateRulesTimer(); c.WriteStatus(false); }));
             rc.Children.Add(Ui.Small("Applied once, when a window of that program appears (after a moment, so the app's own placement doesn't undo it) - windows already open stay put. Games, full-screen and administrator windows are never moved, and nothing moves while a game runs: new windows wait until it ends."));
-            if (s.AppRules.Count == 0) { var none = Ui.Small("No rules yet."); none.Margin = new Thickness(0, 8, 0, 0); rc.Children.Add(none); }
+            if (s.AppRules.Count == 0) { var none = Ui.Small("No rules yet. Add one below - the program doesn't have to be open."); none.Margin = new Thickness(0, 8, 0, 0); rc.Children.Add(none); }
+            var open = AppRules.OpenPrograms(c.SafeWindows());
             foreach (var r in s.AppRules.OrderBy(x => x.Process))
             {
                 var rr = r; var d = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -696,27 +720,79 @@ namespace HallowDisplay
                 var t = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 t.Children.Add(new TextBlock { Text = r.Process, FontWeight = FontWeights.SemiBold, Width = 150, TextTrimming = TextTrimming.CharacterEllipsis });
                 t.Children.Add(new TextBlock { Text = "->  " + (m != null ? m.Short : (r.MonitorName ?? "a monitor") + " (not connected)") + ",  " + AppRules.PlaceName(r.Place), Foreground = m != null ? Ui.Res("Text") : Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis });
+                // 1.7: a rule for a program that isn't open waits for it
+                if (!open.Contains(r.Process)) t.Children.Add(new TextBlock { Text = "   ·  not open now - waits for it", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center });
                 d.Children.Add(t); rc.Children.Add(d);
             }
-            // add a rule: a program that has a window open now, a monitor, where on it
-            List<string> procs; try { procs = c.Wins.List().Where(w => Layouts.Worth(w) && !string.IsNullOrEmpty(w.Process)).Select(w => AppRules.Key(w.Process)).Distinct().OrderBy(x => x).ToList(); } catch { procs = new List<string>(); }
-            procs = procs.Where(p => !s.AppRules.Any(r => r.Process == p)).ToList();
-            var add = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            var pc = new ComboBox { Style = Ui.St("Combo"), Width = 150, ItemsSource = procs, SelectedIndex = procs.Count > 0 ? 0 : -1, Margin = new Thickness(0, 0, 8, 6), ToolTip = "A program with a window open now" };
-            var mc = new ComboBox { Style = Ui.St("Combo"), Width = 190, ItemsSource = c.Mons.Select(x => x.Short).ToList(), SelectedIndex = c.Mons.Count > 0 ? 0 : -1, Margin = new Thickness(0, 0, 8, 6) };
-            var plc = new ComboBox { Style = Ui.St("Combo"), Width = 150, ItemsSource = AppRules.Places.Select(AppRules.PlaceName).ToList(), SelectedIndex = 0, Margin = new Thickness(0, 0, 8, 6) };
-            var ab = Ui.Btn("Add rule", "Put this program's new windows on that monitor", () =>
-            {
-                if (pc.SelectedIndex < 0 || mc.SelectedIndex < 0) return;
-                var err = c.AddRule(procs[pc.SelectedIndex], c.Mons[mc.SelectedIndex], AppRules.Places[Math.Max(0, plc.SelectedIndex)]);
-                if (err != null) Ask.Fail(this, "Couldn't add the rule", err); Refresh();
-            });
-            ab.Margin = new Thickness(0, 0, 8, 6); ab.IsEnabled = procs.Count > 0;
-            add.Children.Add(pc); add.Children.Add(mc); add.Children.Add(plc); add.Children.Add(ab);
-            if (s.AppRules.Count > 0) { var now = Ui.Btn("Apply rules now", "Move every open window that has a rule (not only new ones)", () => { c.ApplyRulesNow(); Refresh(); }); now.Margin = new Thickness(0, 0, 0, 6); add.Children.Add(now); }
-            rc.Children.Add(add);
+            rc.Children.Add(AddRuleBox(open));
             if (!string.IsNullOrEmpty(c.LastRuleResult)) rc.Children.Add(Ui.Small(c.LastRuleResult));
             return Ui.Card(rc);
+        }
+        // 1.7: add a rule - type the program's name or pick its .exe (it doesn't have to be running), or click one that's open now
+        FrameworkElement AddRuleBox(List<string> open)
+        {
+            var s = c.S; var box = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            var row1 = new WrapPanel();
+            var field = new Grid { Width = 280, Margin = new Thickness(0, 0, 8, 6) };
+            var prog = new TextBox { Style = Ui.St("Field"), ToolTip = "The program's name or its .exe - like discord, Discord.exe or C:\\...\\Discord.exe. It doesn't have to be open." };
+            System.Windows.Automation.AutomationProperties.SetName(prog, "Program for the new rule");
+            var hint = new TextBlock { Text = "Program, e.g. discord.exe", Foreground = Ui.Res("Muted"), Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            field.Children.Add(prog); field.Children.Add(hint);
+            prog.TextChanged += (o, e) => hint.Visibility = prog.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            row1.Children.Add(field);
+            var browse = Ui.Ghost("Choose .exe...", "Pick the program's .exe file (only its name is kept - nothing is opened or started)", () =>
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Pick the program for this rule", Filter = "Programs (*.exe)|*.exe", CheckFileExists = true, DereferenceLinks = true };
+                try { dlg.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles); } catch { }
+                if (dlg.ShowDialog(this) == true) prog.Text = dlg.FileName;
+            });
+            browse.Margin = new Thickness(0, 0, 8, 6); row1.Children.Add(browse);
+            box.Children.Add(row1);
+            ruleError = new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Foreground = Pal.B(Look.IsLight ? "#B4232C" : "#FF8A80"), Margin = new Thickness(0, -2, 0, 6), Visibility = Visibility.Collapsed };
+            box.Children.Add(ruleError);
+            var free = open.Where(p => !s.AppRules.Any(r => r.Process == p) && p != "hallowdisplay").ToList();
+            if (free.Count > 0)
+            {
+                var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+                chips.Children.Add(new TextBlock { Text = "Open now", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 4) });
+                foreach (var p in free.Take(12))
+                {
+                    var pp = p;
+                    var b = new Button { Content = p, Style = Ui.St("Ghost"), FontSize = 11.5, Padding = new Thickness(9, 3, 9, 4), Margin = new Thickness(0, 0, 4, 4), ToolTip = "Use " + p };
+                    b.Click += (o, e) => { prog.Text = pp; prog.Focus(); prog.CaretIndex = prog.Text.Length; };
+                    chips.Children.Add(b);
+                }
+                if (free.Count > 12) chips.Children.Add(new TextBlock { Text = "+" + (free.Count - 12) + " more - type the name", FontSize = 11.5, Foreground = Ui.Res("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 4) });
+                box.Children.Add(chips);
+            }
+            var add = new WrapPanel();
+            var mc = new ComboBox { Style = Ui.St("Combo"), Width = 190, ItemsSource = c.Mons.Select(x => x.Short).ToList(), SelectedIndex = c.Mons.Count > 0 ? 0 : -1, Margin = new Thickness(0, 0, 8, 6) };
+            System.Windows.Automation.AutomationProperties.SetName(mc, "Monitor for the new rule");
+            var plc = new ComboBox { Style = Ui.St("Combo"), Width = 150, ItemsSource = AppRules.Places.Select(AppRules.PlaceName).ToList(), SelectedIndex = 0, Margin = new Thickness(0, 0, 8, 6) };
+            System.Windows.Automation.AutomationProperties.SetName(plc, "Where on the monitor");
+            Action addIt = () =>
+            {
+                if (mc.SelectedIndex < 0) { ShowRuleError("Pick a monitor"); return; }
+                var err = c.AddRule(prog.Text, c.Mons[mc.SelectedIndex], AppRules.Places[Math.Max(0, plc.SelectedIndex)]);
+                if (err != null) { ShowRuleError(err); prog.Focus(); return; }
+                Refresh();
+            };
+            var ab = Ui.Btn("Add rule", "Put this program's new windows on that monitor (Enter in the name box)", () => addIt());
+            ab.Margin = new Thickness(0, 0, 8, 6);
+            prog.KeyDown += (o, e) => { if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; addIt(); } };
+            prog.TextChanged += (o, e) => ShowRuleError(null);
+            add.Children.Add(mc); add.Children.Add(plc); add.Children.Add(ab);
+            if (s.AppRules.Count > 0) { var now = Ui.Ghost("Apply rules now", "Move every open window that has a rule (not only new ones)", () => { c.ApplyRulesNow(); Refresh(); }); now.Margin = new Thickness(0, 0, 0, 6); add.Children.Add(now); }
+            box.Children.Add(add);
+            RuleProgramBox = prog;
+            return box;
+        }
+        TextBlock ruleError;
+        public TextBox RuleProgramBox;   // tests / snapshots: the program field of "add a rule"
+        public void ShowRuleError(string text)
+        {
+            if (ruleError == null) return;
+            ruleError.Text = text ?? ""; ruleError.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
         }
         FrameworkElement LayoutRow(string title, string sub, Action restore, Action forget)
         {
