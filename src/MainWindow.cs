@@ -58,7 +58,7 @@ namespace HallowDisplay
             for (int i = 0; i < Pages.Length; i++)
             {
                 var id = Pages[i]; if (id == "settings") continue;
-                var b = new ToggleButton { Content = PageNames[i].ToUpperInvariant(), Style = Ui.St("Tab"), Tag = id };
+                var b = new SwitchToggle { Content = PageNames[i].ToUpperInvariant(), Style = Ui.St("Tab"), Tag = id };
                 System.Windows.Automation.AutomationProperties.SetName(b, PageNames[i]);
                 b.Click += (s, e) => { Page = id; Refresh(); };
                 tabs.Children.Add(b);
@@ -69,7 +69,7 @@ namespace HallowDisplay
             System.Windows.Automation.AutomationProperties.SetName(more, "More");
             more.Click += (s, e) => { var m = MoreMenu(); m.PlacementTarget = more; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
             right.Children.Add(more);
-            gear = new ToggleButton { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings" };
+            gear = new SwitchToggle { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings" };
             gear.Click += (s, e) => { Page = Page == "settings" ? "monitors" : "settings"; Refresh(); };
             right.Children.Add(gear);
             Put(bar, right, 2);
@@ -502,7 +502,7 @@ namespace HallowDisplay
                 apply.Tick += (o, e) => { apply.Stop(); c.SetCurve(mm, new SunCurve { Offset = (int)sl.Value }); Refresh(); };
                 sl.ValueChanged += (o, e) => { val.Text = OffsetText((int)sl.Value); apply.Stop(); apply.Start(); };
                 Put(g, sl, 1); Put(g, val, 2);
-                var own = new ToggleButton { Content = "Own levels", Style = Ui.St("Pill"), IsChecked = cur.Own, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Its own day and night levels instead of an offset" };
+                var own = new SwitchToggle { Content = "Own levels", Style = Ui.St("Pill"), IsChecked = cur.Own, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Its own day and night levels instead of an offset" };
                 own.Click += (o, e) => { c.SetCurve(mm, own.IsChecked == true ? new SunCurve { Day = MonitorCurves.Day(cur, s.DayLevel), Night = MonitorCurves.Night(cur, s.NightLevel) } : null); Refresh(); };
                 Put(g, own, 3);
                 n.Children.Add(g);
@@ -587,7 +587,7 @@ namespace HallowDisplay
         // ================================================================ game profiles
         void GamesPage(StackPanel sp)
         {
-            H1("Game profiles", "When a game starts, its profile sets resolution, refresh rate, HDR and brightness; when it closes - or if Hallow Display stops - everything goes back.", sp);
+            H1("Game profiles", "When a game starts, its profile sets resolution, refresh rate, HDR, brightness, picture mode and sharpness; when it closes - or if Hallow Display stops - everything goes back.", sp);
             var top = new StackPanel();
             top.Children.Add(Ui.Switch("Use display profiles for games", c.S.ProfilesOn, v => { c.S.ProfilesOn = v; c.S.Save(); if (!v) c.RestoreProfileNow(); Refresh(); }));
             var run = c.Games.Current;
@@ -624,7 +624,7 @@ namespace HallowDisplay
             var sp = new StackPanel();
             var top = new DockPanel();
             var btns = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(btns, Dock.Right);
-            var on = new CheckBox { IsChecked = p.On, Style = Ui.St("Switch"), Margin = new Thickness(0, 0, 10, 0), ToolTip = "On / off for this game", VerticalAlignment = VerticalAlignment.Center };
+            var on = new SwitchBox { IsChecked = p.On, Style = Ui.St("Switch"), Margin = new Thickness(0, 0, 10, 0), ToolTip = "On / off for this game", VerticalAlignment = VerticalAlignment.Center };
             on.Click += (s, e) => { p.On = on.IsChecked == true; c.SaveProfile(p); };
             System.Windows.Automation.AutomationProperties.SetName(on, p.Name + " profile on");
             btns.Children.Add(on);
@@ -651,6 +651,7 @@ namespace HallowDisplay
                 var parts = new List<string>();
                 if (s.Width > 0) parts.Add(s.Width + " x " + s.Height); if (s.Hz > 0) parts.Add(s.Hz + " Hz");
                 if (s.Hdr.HasValue) parts.Add("HDR " + (s.Hdr.Value ? "on" : "off")); if (s.Brightness >= 0) parts.Add("brightness " + s.Brightness + "%");
+                if (s.PictureMode >= 0 || s.Sharpness >= 0) parts.Add(PictureStep.Text(s));   // 1.8
                 sp.Children.Add(new TextBlock { Text = (m != null ? m.Short : (s.MonitorName ?? "A monitor") + " (not connected)") + ":  " + string.Join(",  ", parts), Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, Foreground = m != null ? Ui.Res("Text") : Ui.Res("Muted") });
             }
             if (!any) sp.Children.Add(new TextBlock { Text = "Changes nothing yet - click Edit... to pick settings.", Margin = new Thickness(0, 6, 0, 0), Foreground = Ui.Res("Muted") });
@@ -710,7 +711,7 @@ namespace HallowDisplay
             {
                 var rr = r; var d = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(btns, Dock.Right);
-                var on = new CheckBox { IsChecked = r.On, Style = Ui.St("Switch"), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "On / off" };
+                var on = new SwitchBox { IsChecked = r.On, Style = Ui.St("Switch"), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "On / off" };
                 System.Windows.Automation.AutomationProperties.SetName(on, r.Process + " rule on");
                 on.Click += (o, e) => { rr.On = on.IsChecked == true; s.Save(); c.UpdateRulesTimer(); c.WriteStatus(false); };
                 btns.Children.Add(on);
@@ -921,7 +922,7 @@ namespace HallowDisplay
                 sl.ValueChanged += (o, e) => { val.Text = SunColour.Clamp((int)sl.Value) + " K"; if (!quiet && sl.IsEnabled) { mapply.Stop(); mapply.Start(); } };
                 if (!own) followShared.Add(() => { quiet = true; sl.Value = s.TempEvening; quiet = false; });
                 Put(g, sl, 1); Put(g, val, 2);
-                var pill = new ToggleButton { Content = "Own", Style = Ui.St("Pill"), IsChecked = own, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                var pill = new SwitchToggle { Content = "Own", Style = Ui.St("Pill"), IsChecked = own, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = own ? "Back to the evening above" : "Give " + m.Short + " its own evening colour" };
                 System.Windows.Automation.AutomationProperties.SetName(pill, m.Short + " own evening colour");
                 pill.Click += (o, e) => { mapply.Stop(); c.SetEvening(mm, pill.IsChecked == true ? c.EveningFor(mm) : 0); Refresh(); };
@@ -957,7 +958,7 @@ namespace HallowDisplay
                 bool quiet = false;
                 foreach (var k in new[] { ColourTemp.Warm, ColourTemp.Neutral, ColourTemp.Cool })
                 {
-                    var kk = k; var tb = new ToggleButton { Content = ColourTemp.Name(k), Style = Ui.St("Pill"), IsChecked = own == k, Margin = new Thickness(0, 0, 6, 0), ToolTip = ColourTemp.Text(k) };
+                    var kk = k; var tb = new SwitchToggle { Content = ColourTemp.Name(k), Style = Ui.St("Pill"), IsChecked = own == k, Margin = new Thickness(0, 0, 6, 0), ToolTip = ColourTemp.Text(k) };
                     tb.Click += (o, e) => { quiet = true; sl.Value = kk; quiet = false; apply.Stop(); c.SetTemp(mm, kk); Refresh(); };
                     chips.Children.Add(tb);
                 }

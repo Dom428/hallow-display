@@ -7,6 +7,7 @@
 #                        curves, a fake light sensor, colour that follows the sun, ramp fades - all on FAKE monitors
 #                        and windows; 1.6: input switching from the flyout / hotkeys (asked on a screen that stays on), evening colour
 #                        per monitor; 1.7: rules for programs that are not running, per-monitor DPI placement, sharpness / picture mode;
+#                        1.8: picture mode and sharpness in game profiles;
 #                        the tests never touch a real display setting, gamma ramp, DDC/CI write or window)
 #   src\app.manifest (1.7) is embedded in both: per-monitor v2 DPI, asInvoker
 param([switch]$Tests)
@@ -15,7 +16,7 @@ $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $wpf = "$fw\WPF"
 $src = Join-Path $PSScriptRoot 'src'
 $out = Join-Path $PSScriptRoot 'HallowDisplay.exe'
-$refs = "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$fw\System.Xaml.dll",
+$refs = "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll", "$wpf\UIAutomationProvider.dll", "$wpf\UIAutomationTypes.dll", "$fw\System.Xaml.dll",
     "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll", "$fw\System.Runtime.Serialization.dll", "$fw\System.Core.dll", "$fw\System.IO.Compression.dll", "$fw\System.IO.Compression.FileSystem.dll",
     "$fw\System.Web.Extensions.dll", "$fw\System.Management.dll"
 $common = @('/nologo', '/optimize+', "/win32icon:$src\hallow.ico", "/win32manifest:$src\app.manifest", "/resource:$src\Theme.xaml,HallowDisplay.Theme.xaml", "/resource:$src\hallow.ico,HallowDisplay.hallow.ico") + ($refs | ForEach-Object { "/reference:$_" })

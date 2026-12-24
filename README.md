@@ -5,6 +5,21 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.8
+
+- **Picture mode and sharpness in game profiles** (Game profiles > Edit...): a profile can also set the monitor's own
+  *Picture mode* (VCP 0xDC) and *Sharpness* (0x87) while the game runs. Both are *leave as is* until you pick something, and
+  they only show on monitors that report them, with only the picture modes the monitor lists. When the game closes - or on the
+  next start after a crash - the values from before go back like the rest of the profile.
+- **The picture mode goes first, both ways**, because on some monitors it resets brightness, contrast and sharpness. Those are
+  remembered as well whenever a profile changes the picture mode, and put back after it.
+- **If the old value can't be read, that setting isn't changed at all** (it couldn't be put back); the profile's result says so.
+  The same goes for a picture mode the monitor doesn't list. A monitor that's unplugged or stops answering doesn't hold up the others.
+- Fixed: brightness set with a slider or hotkey could go out again a moment after a game profile had set its own.
+- The profile editor fits its narrowest window: refresh rate and brightness were cut off on the right.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+- **Not tried on real monitors yet**: all of this is tested on made-up monitors only (see *Honest limits*).
+
 ## What's new in 1.7
 
 - **Per-app rules for programs that aren't running** (Layouts > Per-app rules): type the program's name (`discord`,
@@ -193,13 +208,16 @@ A game is found the same way Hallow Mixer finds it: a program started from a gam
 Keys are the exe name in lower case (`eldenring`) - the same keys Mixer uses. Launchers and helpers in those folders
 (Steam, EA app, anti-cheat services ...) are ignored.
 
-Per monitor a profile can set **resolution, refresh rate, HDR and brightness** ("Don't change" by default):
+Per monitor a profile can set **resolution, refresh rate, HDR, brightness** and (1.8, where the monitor reports them) **picture mode and
+sharpness** ("Don't change" by default):
 
 1. **restore.json first**: the "before" of everything that will change is written and flushed to disk before any hardware
    call. If it can't be written, nothing is changed.
 2. Then **modes** (only modes the monitor reports through `EnumDisplaySettings` - never raw modes - and
-   `ChangeDisplaySettingsEx(CDS_TEST)` must say yes first), then **HDR** (`DisplayConfigSetDeviceInfo`), then **brightness**.
-3. When the game closes: **brightness, HDR, modes** - the reverse - and then that part of `restore.json` goes.
+   `ChangeDisplaySettingsEx(CDS_TEST)` must say yes first), then **HDR** (`DisplayConfigSetDeviceInfo`), then
+   **picture mode, brightness, sharpness** (1.8: the picture mode first, it can reset the others; one command per monitor per
+   150 ms, 800 ms after a picture mode).
+3. When the game closes: **picture mode, brightness, contrast, sharpness**, then **HDR, modes**, and then that part of `restore.json` goes.
 4. **Crash / kill / power loss**: on the next start `restore.json` is found and everything goes back before anything else
    happens. Profile modes are applied without `CDS_UPDATEREGISTRY`, so a reboot also brings your normal mode back.
 
@@ -362,6 +380,12 @@ mode to Windows' settings.
 - **Sharpness / picture mode** (1.7) only where listed; sharpness is a percent of the range the monitor answers with (often
   0-10 or 0-4, so a few positions do the same). Picture modes are the standard MCCS names; a monitor may call them something
   else in its own menu, and changing one may reset its brightness / contrast. The maker's own codes (0xE0-0xFF) are only listed.
+- **Picture mode / sharpness in game profiles** (1.8) **have not been tried on a real monitor** (development never changes real
+  display settings): the order, the restore and the failures are tested on made-up monitors. Not known yet: how long real monitors
+  need after a picture mode change (Hallow Display waits 0.8 s, so a game's start or end can hold its window up for about a second),
+  which ones lock the picture mode while HDR is on, and what each mode resets. Settings Hallow Display doesn't read (colour
+  preset, the maker's own settings) are not put back if a picture mode changes them. If a monitor is unplugged when the game closes, its
+  old values are not put back later - as for the rest of a profile; the result says which monitor.
 - **Volume / colour presets** (1.1) only where listed; volume needs speakers or a headphone jack on the monitor. A colour preset
   change may reset the monitor's own brightness / contrast (Hallow Display reads them again on "Check again").
 - **Follow the sun** (1.1): the built-in list has 131 cities - for anywhere else type coordinates. Times are computed for
@@ -419,6 +443,8 @@ monitors only. `tests\Tests16.cs` (1.6) checks the input-switch question (where 
 when it's the only one - and the way back), that nothing switches without a yes or during a game, the flyout's input chips and
 the input hotkey rows (none by default), and evening colour per monitor (default = shared, 1.5 settings files, duplicates, pipe,
 status, the page) - the question is answered by the test, never shown, and no real hotkey is registered.
+`tests\Tests18.cs` (1.8) checks picture mode and sharpness in game profiles: the order both ways, a picture mode that resets the other
+controls, crash restore, old values that can't be read or put back, unplugged / silent monitors, the pauses, 1.7 files and the editor.
 Icons: `tools\gen-icons.ps1` copies Font Awesome Free path data from the sibling apps' `Icons.g.cs` (nothing downloaded);
 `tools\make-icon.ps1` draws `src\hallow.ico`.
 

@@ -21,14 +21,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("Hallow Display")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("Monitors done right: brightness, game profiles, window layouts, night mode")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
 
 namespace HallowDisplay
 {
     public static class Program
     {
-        public const string Version = "1.7";
+        public const string Version = "1.8";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -141,7 +141,15 @@ namespace HallowDisplay
             Journal = new JournalStore(snap ? Path.Combine(Path.GetTempPath(), "HallowDisplaySnapNeverWritten.json") : Paths.Journal);
             Layouts = new LayoutStore(snap ? null : Paths.Layouts);
             Engine = new ProfileEngine(Hw, Journal, () => Mons);
-            Engine.BrightnessWritten = (m, v) => { if (pump != null) pump.Known("b:" + m.Id, v); };
+            Engine.BrightnessWritten = (m, v) => { if (pump != null) pump.Settled("b:" + m.Id, v); };
+            // 1.8: contrast / sharpness (percent) / picture mode written by a profile; a new picture mode may have reset the other three
+            Engine.ControlWritten = (kind, m, v) =>
+            {
+                if (pump == null) return;
+                if (kind == 'p') foreach (var k in "bcs") pump.Unknown(k + ":" + m.Id);
+                pump.Settled(kind + ":" + m.Id, v);
+            };
+            Engine.BeforeControls = () => { if (pump != null && !pump.Idle) { pump.Flush(1000); Thread.Sleep(ControlPump.GapMs); } };   // what a slider still wants to send goes out before a profile reads or writes
             var rd = Hw as RealDisplay;   // 1.4: colour profiles / HDR info - fakes in tests, test mode and --snap
             Colour = rd != null && !fake ? (IColourSystem)new RealColour(rd) : FakeColour.Sample();
             Engine.Colour = Colour;

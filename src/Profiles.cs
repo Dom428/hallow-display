@@ -1,7 +1,9 @@
 // Hallow Display - per-game display profiles, the 15-second test, and the restore journal that makes both crash-safe.
 // Order matters and is fixed:
-//   apply   = write restore.json (the "before" of everything that will change) and flush it -> modes -> HDR -> brightness
-//   restore = brightness -> HDR -> modes -> remove that part of restore.json
+//   apply   = write restore.json (the "before" of everything that will change) and flush it -> modes -> HDR -> picture mode ->
+//             brightness -> sharpness
+//   restore = picture mode -> brightness -> contrast -> sharpness -> HDR -> modes -> remove that part of restore.json
+// 1.8: the picture mode goes before the other monitor controls both ways because it can reset them (see ProfilePicture.cs).
 // If Hallow Display dies in between, the next start finds restore.json and puts everything back before doing anything else.
 // Modes: only ones the monitor reports (EnumDisplaySettings), and ChangeDisplaySettingsEx(CDS_TEST) must say yes first.
 // Game-profile modes are never written to Windows' saved settings (a reboot puts the normal mode back too); a mode picked in
@@ -23,7 +25,10 @@ namespace HallowDisplay
         [DataMember] public bool Icc;                // 1.4: the colour profile was changed - IccPerUser / IccDefault are the "before"
         [DataMember] public bool IccPerUser;
         [DataMember] public string IccDefault;
-        [OnDeserializing] void D(StreamingContext c) { Brightness = -1; }
+        // 1.8: -1 = not touched (also in a restore.json from 1.7 or older). Contrast is only here when the picture mode changed.
+        [DataMember] public int PictureMode = -1, Contrast = -1;
+        [DataMember] public int SharpnessRaw = -1, SharpnessMax;   // in the monitor's own steps, so exactly the same value goes back
+        [OnDeserializing] void D(StreamingContext c) { Brightness = PictureMode = Contrast = SharpnessRaw = -1; }
         public DisplayMode Mode { get { return Width > 0 ? new DisplayMode(Width, Height, Hz) : null; } }
     }
 
@@ -112,6 +117,9 @@ namespace HallowDisplay
         readonly IDisplayHardware hw; readonly JournalStore journal;
         public Func<List<Monitor>> Monitors;                  // fresh list (the controller's, with brightness support filled in)
         public Action<Monitor, int> BrightnessWritten;        // keep the slider / throttle in step
+        public Action<char, Monitor, int> ControlWritten;     // 1.8: the same for contrast ('c'), sharpness ('s', percent) and picture mode ('p')
+        public Action BeforeControls;                         // 1.8: lets the slider throttle finish before values are read or written here
+        public readonly DdcPace Pace = new DdcPace();
         public IColourSystem Colour;                          // 1.4: colour profiles (a 15-second test like modes and HDR)
         public ProfileEngine(IDisplayHardware hardware, JournalStore j, Func<List<Monitor>> monitors) { hw = hardware; journal = j; Monitors = monitors; }
         public Journal J { get { return journal.Current; } }
@@ -124,6 +132,7 @@ namespace HallowDisplay
         {
             var res = new ProfileResult();
             if (J.Profile != null) Restore();
+            Quiet();
             var mons = Monitors();
             var parts = p.Monitors.Where(s => s.ChangesSomething).Select(s => new { S = s, M = mons.FirstOrDefault(m => m.Id == s.MonitorId) }).ToList();
             foreach (var x in parts.Where(x => x.M == null)) res.Problems.Add((x.S.MonitorName ?? "A monitor") + " isn't connected");
@@ -146,12 +155,27 @@ namespace HallowDisplay
                 }
                 if (x.S.Hdr.HasValue && x.M.HdrSupported && x.M.HdrOn != x.S.Hdr.Value) st.Hdr = x.M.HdrOn;
                 else if (x.S.Hdr.HasValue && !x.M.HdrSupported) res.Problems.Add(x.M.Short + " has no HDR");
+                if (x.S.PictureMode >= 0)
+                {
+                    string why; Pace.Wait(x.M); var now = PictureStep.ReadMode(hw, x.M, x.S.PictureMode, out why);
+                    if (why != null) res.Problems.Add(x.M.Short + ": " + why); else if (now != x.S.PictureMode) st.PictureMode = now;
+                }
+                var picture = st.PictureMode >= 0;   // it will change - and may take brightness, contrast and sharpness with it
                 if (x.S.Brightness >= 0 && x.M.CanBrightness)
                 {
-                    var b = x.M.Brightness >= 0 ? x.M.Brightness : hw.ReadBrightness(x.M);
-                    if (b >= 0 && b != x.S.Brightness) st.Brightness = b;
+                    var b = picture ? Read(hw.ReadBrightness, x.M) : -1;
+                    if (b < 0) b = x.M.Brightness >= 0 ? x.M.Brightness : Read(hw.ReadBrightness, x.M);
+                    if (b >= 0 && (picture || b != x.S.Brightness)) st.Brightness = b;
                 }
                 else if (x.S.Brightness >= 0) res.Problems.Add(x.M.Short + ": no brightness control");
+                else if (picture && x.M.CanBrightness) st.Brightness = Read(hw.ReadBrightness, x.M);
+                if (picture && x.M.CanContrast) st.Contrast = Read(hw.ReadContrast, x.M);
+                if (x.S.Sharpness >= 0 || (picture && x.M.CanSharpness))
+                {
+                    string why; int max; Pace.Wait(x.M); var now = PictureStep.ReadSharpness(hw, x.M, out max, out why);
+                    if (why != null) { if (x.S.Sharpness >= 0) res.Problems.Add(x.M.Short + ": " + why); }
+                    else if (picture || now != PictureStep.ToRaw(x.S.Sharpness, max)) { st.SharpnessRaw = now; st.SharpnessMax = max; }
+                }
                 before.Add(st); plan.Add(Tuple.Create(x.M, x.S, target));
             }
             J.Game = p.Key; J.GameName = p.Name; J.Profile = before;
@@ -173,17 +197,65 @@ namespace HallowDisplay
                 if (hw.SetHdr(x.Item1, on)) { res.Done.Add(x.Item1.Short + " HDR " + (on ? "on" : "off")); x.Item1.HdrOn = on; }
                 else { res.Problems.Add(x.Item1.Short + ": Windows didn't switch HDR " + (on ? "on" : "off")); Forget(x.Item1.Id, "hdr"); }
             }
-            // 4. brightness
+            // 4. picture mode (1.8) - before brightness and sharpness, which it can reset
             foreach (var x in plan)
             {
                 var st = before.First(b => b.MonitorId == x.Item1.Id);
-                if (st.Brightness < 0) continue;
-                if (hw.WriteBrightness(x.Item1, x.Item2.Brightness)) { res.Done.Add(x.Item1.Short + " brightness " + x.Item2.Brightness + "%"); x.Item1.Brightness = x.Item2.Brightness; if (BrightnessWritten != null) BrightnessWritten(x.Item1, x.Item2.Brightness); }
-                else { res.Problems.Add(x.Item1.Short + ": the brightness didn't change"); Forget(x.Item1.Id, "brightness"); }
+                if (st.PictureMode < 0) continue;
+                if (WriteMode(x.Item1, x.Item2.PictureMode)) { res.Done.Add(x.Item1.Short + " picture mode " + Vcp.PictureModeName(x.Item2.PictureMode)); continue; }
+                res.Problems.Add(x.Item1.Short + ": the picture mode didn't change");
+                // nothing was reset either: only what the profile itself still changes stays in the "before"
+                st.PictureMode = st.Contrast = -1;
+                if (st.Brightness == x.Item2.Brightness || x.Item2.Brightness < 0) st.Brightness = -1;
+                if (x.Item2.Sharpness < 0 || st.SharpnessRaw == PictureStep.ToRaw(x.Item2.Sharpness, st.SharpnessMax)) st.SharpnessRaw = -1;
+            }
+            // 5. brightness
+            foreach (var x in plan)
+            {
+                var st = before.First(b => b.MonitorId == x.Item1.Id);
+                if (st.Brightness < 0 || x.Item2.Brightness < 0) continue;
+                if (WriteLevel(x.Item1, x.Item2.Brightness)) res.Done.Add(x.Item1.Short + " brightness " + x.Item2.Brightness + "%");
+                else { res.Problems.Add(x.Item1.Short + ": the brightness didn't change"); if (st.PictureMode < 0) Forget(x.Item1.Id, "brightness"); }
+            }
+            // 6. sharpness (1.8)
+            foreach (var x in plan)
+            {
+                var st = before.First(b => b.MonitorId == x.Item1.Id);
+                if (st.SharpnessRaw < 0 || x.Item2.Sharpness < 0) continue;
+                if (WriteSharpness(x.Item1, PictureStep.ToRaw(x.Item2.Sharpness, st.SharpnessMax), st.SharpnessMax)) res.Done.Add(x.Item1.Short + " sharpness " + x.Item2.Sharpness + "%");
+                else { res.Problems.Add(x.Item1.Short + ": the sharpness didn't change"); if (st.PictureMode < 0) st.SharpnessRaw = -1; }
             }
             journal.Save();
             res.Ok = res.Problems.Count == 0;
             return res;
+        }
+        // ---- the monitor's own controls: paced, and a monitor that's gone or doesn't answer is a "no", never an exception
+        void Quiet() { if (BeforeControls != null) BeforeControls(); }
+        int Read(Func<Monitor, int> read, Monitor m) { Pace.Wait(m); try { return read(m); } catch { return -1; } }
+        bool Write(Monitor m, bool pictureMode, Func<bool> write)
+        {
+            Pace.Wait(m); bool ok; try { ok = write(); } catch { ok = false; }
+            Pace.Wrote(m, pictureMode); return ok;
+        }
+        bool WriteMode(Monitor m, int value)
+        {
+            if (!Write(m, true, () => hw.WriteVcp(m, Vcp.PictureMode, value))) return false;
+            m.PictureMode = value; if (ControlWritten != null) ControlWritten('p', m, value); return true;
+        }
+        bool WriteLevel(Monitor m, int percent)
+        {
+            if (!Write(m, false, () => hw.WriteBrightness(m, percent))) return false;
+            m.Brightness = percent; if (BrightnessWritten != null) BrightnessWritten(m, percent); return true;
+        }
+        bool WriteContrast(Monitor m, int percent)
+        {
+            if (!Write(m, false, () => hw.WriteContrast(m, percent))) return false;
+            m.Contrast = percent; if (ControlWritten != null) ControlWritten('c', m, percent); return true;
+        }
+        bool WriteSharpness(Monitor m, int raw, int max)
+        {
+            if (!Write(m, false, () => hw.WriteVcp(m, Vcp.Sharpness, raw))) return false;
+            m.Sharpness = PictureStep.ToPercent(raw, max); if (ControlWritten != null) ControlWritten('s', m, m.Sharpness); return true;
         }
         // a step that failed has nothing to undo
         void Forget(string id, string what)
@@ -192,7 +264,7 @@ namespace HallowDisplay
             if (what == "mode") st.Width = st.Height = st.Hz = 0; else if (what == "hdr") st.Hdr = null; else st.Brightness = -1;
         }
 
-        // brightness -> HDR -> modes, then that part of the journal goes
+        // picture mode -> brightness -> contrast -> sharpness -> HDR -> modes, then that part of the journal goes
         public ProfileResult Restore()
         {
             var res = new ProfileResult { Ok = true };
@@ -207,11 +279,28 @@ namespace HallowDisplay
             var res = new ProfileResult();
             var mons = Monitors();
             Func<SavedState, Monitor> mon = s => mons.FirstOrDefault(m => m.Id == s.MonitorId);
+            Action<bool, string, string> note = (ok, done, problem) => { if (ok) res.Done.Add(done); else res.Problems.Add(problem); };
+            if (states.Any(s => s.Brightness >= 0 || s.PictureMode >= 0 || s.Contrast >= 0 || s.SharpnessRaw >= 0)) Quiet();
+            foreach (var s in states.Where(s => mon(s) == null && (s.Brightness >= 0 || s.PictureMode >= 0 || s.Contrast >= 0 || s.SharpnessRaw >= 0))) res.Problems.Add((s.Name ?? "A monitor") + " isn't connected");
+            foreach (var s in states.Where(s => s.PictureMode >= 0))   // 1.8: first - it can reset the next three
+            {
+                var m = mon(s); if (m == null) continue;
+                note(WriteMode(m, s.PictureMode), m.Short + " picture mode " + Vcp.PictureModeName(s.PictureMode), m.Short + ": picture mode not put back");
+            }
             foreach (var s in states.Where(s => s.Brightness >= 0))
             {
-                var m = mon(s); if (m == null) { res.Problems.Add((s.Name ?? "A monitor") + " isn't connected"); continue; }
-                if (hw.WriteBrightness(m, s.Brightness)) { res.Done.Add(m.Short + " brightness " + s.Brightness + "%"); m.Brightness = s.Brightness; if (BrightnessWritten != null) BrightnessWritten(m, s.Brightness); }
-                else res.Problems.Add(m.Short + ": brightness not put back");
+                var m = mon(s); if (m == null) continue;
+                note(WriteLevel(m, s.Brightness), m.Short + " brightness " + s.Brightness + "%", m.Short + ": brightness not put back");
+            }
+            foreach (var s in states.Where(s => s.Contrast >= 0))
+            {
+                var m = mon(s); if (m == null) continue;
+                note(WriteContrast(m, s.Contrast), m.Short + " contrast " + s.Contrast + "%", m.Short + ": contrast not put back");
+            }
+            foreach (var s in states.Where(s => s.SharpnessRaw >= 0))
+            {
+                var m = mon(s); if (m == null) continue;
+                note(WriteSharpness(m, s.SharpnessRaw, s.SharpnessMax), m.Short + " sharpness " + PictureStep.ToPercent(s.SharpnessRaw, s.SharpnessMax) + "%", m.Short + ": sharpness not put back");
             }
             foreach (var s in states.Where(s => s.Hdr.HasValue))
             {

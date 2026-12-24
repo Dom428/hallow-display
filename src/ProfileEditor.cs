@@ -1,5 +1,5 @@
 // Hallow Display - one game's display profile: per monitor a resolution, refresh rate (only modes that monitor reports), HDR and
-// brightness - each "Don't change" unless you pick something. Saved settings for a monitor that isn't connected are kept.
+// brightness, and (1.8) the monitor's picture mode and sharpness where it lists them - each "Don't change" unless you pick something. Saved settings for a monitor that isn't connected are kept.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -65,15 +65,15 @@ namespace HallowDisplay
 
             List<DisplayMode> modes; try { modes = c.Hw.Modes(m); } catch { modes = new List<DisplayMode>(); }
             var g = new Grid { Margin = new Thickness(0, 10, 0, 0) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) }); g.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < 3; i++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) }); g.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 170 });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) }); g.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 194 });   // 1.8: these two shrink in a narrow window, nothing is cut off
+            for (int i = 0; i < 4; i++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Action<UIElement, int, int> put = (e, row, col) => { Grid.SetRow(e, row); Grid.SetColumn(e, col); g.Children.Add(e); };
 
             var sizes = new List<string> { Keep }; sizes.AddRange(modes.Select(x => x.Size).Distinct());
             var res = new ComboBox { Style = Ui.St("Combo"), ItemsSource = sizes, Margin = new Thickness(0, 3, 14, 3) };
             res.SelectedItem = s.Width > 0 && sizes.Contains(s.Width + " x " + s.Height) ? s.Width + " x " + s.Height : Keep;
-            var hz = new ComboBox { Style = Ui.St("Combo"), Margin = new Thickness(0, 3, 0, 3), Width = 150, HorizontalAlignment = HorizontalAlignment.Left };
+            var hz = new ComboBox { Style = Ui.St("Combo"), Margin = new Thickness(0, 3, 0, 3) };
             Action fillHz = () =>
             {
                 var size = res.SelectedItem as string; if (size == null || size == Keep) size = m.Mode.Size;
@@ -89,13 +89,14 @@ namespace HallowDisplay
                 SelectedIndex = !s.Hdr.HasValue ? 0 : s.Hdr.Value ? 1 : 2, ToolTip = m.HdrSupported ? "HDR while the game runs" : "This monitor has no HDR (or Windows doesn't report it)" };
             put(new TextBlock { Text = "HDR", VerticalAlignment = VerticalAlignment.Center }, 1, 0); put(hdr, 1, 1);
 
-            var bon = new CheckBox { Content = new TextBlock { Text = "Brightness" }, Style = Ui.St("Switch"), IsChecked = s.Brightness >= 0 && m.CanBrightness, IsEnabled = m.CanBrightness, Margin = new Thickness(0, 3, 0, 3) };
-            var bsl = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = 100, Value = s.Brightness >= 0 ? s.Brightness : Math.Max(0, m.Brightness), Foreground = Accent.FillBrush, Width = 150, VerticalAlignment = VerticalAlignment.Center, IsEnabled = bon.IsChecked == true };
+            var bon = new SwitchBox { Content = new TextBlock { Text = "Brightness" }, Style = Ui.St("Switch"), IsChecked = s.Brightness >= 0 && m.CanBrightness, IsEnabled = m.CanBrightness, Margin = new Thickness(0, 3, 0, 3) };
+            var bsl = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = 100, Value = s.Brightness >= 0 ? s.Brightness : Math.Max(0, m.Brightness), Foreground = Accent.FillBrush, VerticalAlignment = VerticalAlignment.Center, IsEnabled = bon.IsChecked == true };
+            System.Windows.Automation.AutomationProperties.SetName(bon, m.Short + " brightness on for this game");
             System.Windows.Automation.AutomationProperties.SetName(bsl, m.Short + " brightness for this game");
             var bval = new TextBlock { Text = m.CanBrightness ? (int)bsl.Value + "%" : "-", Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
             bsl.ValueChanged += (o, e) => bval.Text = (int)Math.Round(bsl.Value) + "%";
             bon.Click += (o, e) => bsl.IsEnabled = bon.IsChecked == true;
-            var bp = new StackPanel { Orientation = Orientation.Horizontal }; bp.Children.Add(bsl); bp.Children.Add(bval);
+            var bp = new DockPanel(); DockPanel.SetDock(bval, Dock.Right); bp.Children.Add(bval); bp.Children.Add(bsl);
             put(bon, 1, 2); Grid.SetColumnSpan(bon, 1); put(bp, 1, 3);
             // 1.2: colour temperature while the game runs (gamma ramp - nothing in HDR)
             var temps = new List<int> { 0, ColourTemp.Warm, ColourTemp.Neutral, ColourTemp.Cool, 4000, 5500, 8500 };
@@ -103,7 +104,34 @@ namespace HallowDisplay
             var tc = new ComboBox { Style = Ui.St("Combo"), ItemsSource = temps.Select(k => k == 0 ? Keep : ColourTemp.Text(k)).ToList(), SelectedIndex = Math.Max(0, temps.IndexOf(s.Kelvin)), Margin = new Thickness(0, 3, 14, 3),
                 ToolTip = "The monitor's colour temperature while the game runs (its own setting and night mode come back after). No effect while HDR is on." };
             put(new TextBlock { Text = "Colour", VerticalAlignment = VerticalAlignment.Center }, 2, 0); put(tc, 2, 1);
+            // 1.8: sharpness and picture mode - only for a monitor that reports them, only the modes it lists
+            SwitchBox son = null; Slider ssl = null; ComboBox pm = null; List<int> pmVals = null;
+            if (m.CanSharpness)
+            {
+                son = new SwitchBox { Content = new TextBlock { Text = "Sharpness" }, Style = Ui.St("Switch"), IsChecked = s.Sharpness >= 0, Margin = new Thickness(0, 3, 0, 3), ToolTip = "The monitor's own sharpness (VCP 0x87) while the game runs" };
+                ssl = new Slider { Style = Ui.St("HFader"), Minimum = 0, Maximum = 100, Value = s.Sharpness >= 0 ? s.Sharpness : Math.Max(0, m.Sharpness), Foreground = Accent.FillBrush, VerticalAlignment = VerticalAlignment.Center, IsEnabled = s.Sharpness >= 0 };
+                System.Windows.Automation.AutomationProperties.SetName(son, m.Short + " sharpness on for this game");
+                System.Windows.Automation.AutomationProperties.SetName(ssl, m.Short + " sharpness for this game");
+                var on = son; var sl = ssl; var val = new TextBlock { Text = (int)Math.Round(sl.Value) + "%", Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
+                sl.ValueChanged += (o, e) => val.Text = (int)Math.Round(sl.Value) + "%";
+                on.Click += (o, e) => sl.IsEnabled = on.IsChecked == true;
+                var row = new DockPanel(); DockPanel.SetDock(val, Dock.Right); row.Children.Add(val); row.Children.Add(sl);
+                put(on, 2, 2); put(row, 2, 3);
+            }
+            if (m.CanPictureMode)
+            {
+                var modesHere = Vcp.PictureModes(m.Vcp);
+                pmVals = new List<int> { -1 }; pmVals.AddRange(modesHere.Select(x => x.Key));
+                pm = new ComboBox { Style = Ui.St("Combo"), ItemsSource = new[] { Keep }.Concat(modesHere.Select(x => x.Value)).ToList(), SelectedIndex = Math.Max(0, pmVals.IndexOf(s.PictureMode)), Margin = new Thickness(0, 3, 14, 3),
+                    ToolTip = "The monitor's own picture mode while the game runs - only the ones it lists. The mode it's in now comes back after." };
+                System.Windows.Automation.AutomationProperties.SetName(pm, m.Short + " picture mode for this game");
+                put(new TextBlock { Text = "Picture mode", VerticalAlignment = VerticalAlignment.Center }, 3, 0); put(pm, 3, 1);
+            }
             sp.Children.Add(g);
+            if (m.CanPictureMode) { var pn = Ui.Small("A picture mode can bring its own brightness and contrast. Brightness and sharpness set here are applied after it, and everything goes back when the game closes."); pn.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(pn); }
+            // saved earlier, but the monitor doesn't report the control right now (DDC/CI off, still being asked): kept, and said
+            var kept = new MonitorSetting { PictureMode = m.CanPictureMode ? -1 : s.PictureMode, Sharpness = m.CanSharpness ? -1 : s.Sharpness };
+            if (kept.ChangesSomething) sp.Children.Add(Ui.Small("Kept from before: " + PictureStep.Text(kept) + ". This monitor doesn't report that control right now, so it's used only when it does."));
             if (!m.CanBrightness) sp.Children.Add(Ui.Small("No brightness control: " + (m.NoBrightnessReason ?? "this monitor doesn't offer it.")));
 
             readers.Add(() =>
@@ -115,6 +143,8 @@ namespace HallowDisplay
                 if (hdr.SelectedIndex == 1) r.Hdr = true; else if (hdr.SelectedIndex == 2) r.Hdr = false;
                 r.Brightness = bon.IsChecked == true ? (int)Math.Round(bsl.Value) : -1;
                 r.Kelvin = tc.SelectedIndex > 0 ? temps[tc.SelectedIndex] : 0;
+                r.PictureMode = pm == null ? s.PictureMode : pm.SelectedIndex > 0 ? pmVals[pm.SelectedIndex] : -1;
+                r.Sharpness = son == null ? s.Sharpness : son.IsChecked == true ? (int)Math.Round(ssl.Value) : -1;
                 return r;
             });
             return Ui.Card(sp);

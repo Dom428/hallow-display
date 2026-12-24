@@ -118,6 +118,11 @@ namespace HallowDisplay
         public void Request(string key, int value) { var s = Of(key); s.Want = value; s.Fails = 0; }
         // what the device has now (after a read), so an equal wish isn't sent
         public void Known(string key, int value) { Of(key).OnDevice = value; }
+        // 1.8: something else (a game profile) wrote this value in its fixed order: it's on the device and it's the newest wish - without
+        // this an older slider value would count as "not sent yet" and go out again
+        public void Settled(string key, int value) { var s = Of(key); s.Want = s.OnDevice = value; s.Fails = 0; }
+        // 1.8: the device may have changed it by itself (a new picture mode resets things): nothing waiting, nothing known
+        public void Unknown(string key) { var s = Of(key); s.Want = s.OnDevice = -1; s.Fails = 0; }
         public int Wanted(string key) { Slot s; return slots.TryGetValue(key, out s) ? s.Want : -1; }
 
         // writes allowed to start now; each is marked busy until Done()
@@ -173,6 +178,8 @@ namespace HallowDisplay
             wake.Set();
         }
         public void Known(string key, int value) { lock (gate) q.Known(key, value); }
+        public void Settled(string key, int value) { lock (gate) q.Settled(key, value); }   // 1.8
+        public void Unknown(string key) { lock (gate) q.Unknown(key); }
         public bool Idle { get { lock (gate) return q.Idle; } }
         void Loop()
         {

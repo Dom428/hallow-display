@@ -84,7 +84,7 @@ namespace HallowDisplay
                 foreach (var p in c.S.Presets)
                 {
                     var pp = p;
-                    var b = new ToggleButton { Content = p.Name, Style = Ui.St("Pill"), IsChecked = p.Id == c.S.LastPreset, Margin = new Thickness(0, 0, 6, 6), ToolTip = p.Name + ": " + p.Summary() };
+                    var b = new SwitchToggle { Content = p.Name, Style = Ui.St("Pill"), IsChecked = p.Id == c.S.LastPreset, Margin = new Thickness(0, 0, 6, 6), ToolTip = p.Name + ": " + p.Summary() };
                     b.Click += (s, e) => { c.ApplyPreset(pp, null, null); Rebuild(); };
                     pre.Children.Add(b);
                 }
@@ -96,7 +96,7 @@ namespace HallowDisplay
             }
             // footer
             var foot = new WrapPanel { Margin = new Thickness(-4, 6, 0, 0) };
-            var night = new ToggleButton { Content = "Night mode", Style = Ui.St("Pill"), IsChecked = c.NightWanted, Margin = new Thickness(0, 0, 6, 6), ToolTip = "A warm tint on your monitors (Night mode page: warmth and schedule)" };
+            var night = new SwitchToggle { Content = "Night mode", Style = Ui.St("Pill"), IsChecked = c.NightWanted, Margin = new Thickness(0, 0, 6, 6), ToolTip = "A warm tint on your monitors (Night mode page: warmth and schedule)" };
             night.Click += (s, e) => { c.ToggleNight(); night.IsChecked = c.NightWanted; };
             foot.Children.Add(night);
             var save = Ui.Ghost("Save layout", "Remember where every window is for this monitor setup", () => { c.SaveLayout(null); Note(c.LastLayoutResult); });
@@ -167,7 +167,7 @@ namespace HallowDisplay
             foreach (var i in list)
             {
                 var ii = i; var now = i.Key == m.Input;
-                var b = new ToggleButton { Content = new TextBlock { Text = i.Value }, Style = Ui.St("Pill"), IsChecked = now, FontSize = 11.5, Padding = new Thickness(10, 3, 10, 4), Margin = new Thickness(0, 0, 6, 4),
+                var b = new SwitchToggle { Content = new TextBlock { Text = i.Value }, Style = Ui.St("Pill"), IsChecked = now, FontSize = 11.5, Padding = new Thickness(10, 3, 10, 4), Margin = new Thickness(0, 0, 6, 4),
                     ToolTip = now ? m.Short + " is on " + i.Value + " now" : "Switch " + m.Short + " to " + i.Value + " - asks first, because this screen goes away" };
                 System.Windows.Automation.AutomationProperties.SetName(b, m.Short + " input " + i.Value);
                 b.Click += (s, e) =>

@@ -75,7 +75,8 @@ namespace HallowDisplay
                 }
 
                 var ed = new ProfileEditor(c, c.S.Profiles["eldenring"], false);
-                Snap.Save(ed, Path.Combine(dir, "profile-editor-" + look + ".png"), 720, 0); ed.Close();
+                Snap.Save(ed, Path.Combine(dir, "profile-editor-" + look + ".png"), 720, 0);
+                Snap.Save(ed, Path.Combine(dir, "profile-editor-narrow-" + look + ".png"), 600, 0); ed.Close();   // 1.8: the narrowest it goes
 
                 var dlg = new ConfirmDialog("DELL S2721DGF: 2560 x 1440 @ 165 Hz  ->  1920 x 1080 @ 144 Hz", 12);
                 Snap.Save(dlg, Path.Combine(dir, "confirm-15s-" + look + ".png"), dlg.Width, 0); dlg.Close();
@@ -149,7 +150,7 @@ namespace HallowDisplay
             c.Now = () => t;
             var dell = "DEL-41A8-93be"; var lap = "BOE-0A1F-7c21"; var tv = "GSM-7726-0d4f";
             c.S.Profiles["eldenring"] = new GameProfile { Key = "eldenring", Name = "ELDEN RING", On = true, Monitors = new List<MonitorSetting> {
-                new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1920, Height = 1080, Hz = 144, Hdr = true, Brightness = 80, Kelvin = 5500 },
+                new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1920, Height = 1080, Hz = 144, Hdr = true, Brightness = 80, Kelvin = 5500, PictureMode = 0x03, Sharpness = 70 },
                 new MonitorSetting { MonitorId = lap, MonitorName = "Built-in display", Brightness = 40 } } };
             c.S.Profiles["cs2"] = new GameProfile { Key = "cs2", Name = "Counter-Strike 2", On = true, Monitors = new List<MonitorSetting> {
                 new MonitorSetting { MonitorId = dell, MonitorName = "DELL S2721DGF", Width = 1280, Height = 720, Hz = 165, Hdr = false },

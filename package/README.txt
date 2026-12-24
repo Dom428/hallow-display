@@ -1,9 +1,20 @@
-HALLOW DISPLAY 1.7 - monitors done right on Windows 11
+HALLOW DISPLAY 1.8 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
+
+WHAT'S NEW IN 1.8
+- Game profiles can also set the monitor's own picture mode and sharpness while a game runs (Game profiles > Edit...). Both are
+  left as they are until you pick something, and only show on monitors that report them, with the picture modes they list.
+  When the game closes, the old values go back like the rest of the profile - also on the next start after a crash.
+- A picture mode can reset brightness, contrast and sharpness on some monitors, so it goes first and those are put back after it.
+  If your monitor doesn't say what a setting is now, Hallow Display leaves that setting alone.
+- Not tried on real monitors yet, only on made-up ones. If something looks off after a game, use the monitor's own buttons.
+- Fixed: a brightness you set by hand could come back a moment after a game profile had set its own.
+- The profile editor fits a narrow window: refresh rate and brightness were cut off on the right.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
 
 NEW IN 1.7
 - Per-app rules for programs that aren't open (Layouts page): type the program's name or pick its .exe file. The rule waits
@@ -72,7 +83,8 @@ BRIGHTNESS
 - Duplicated screens (the same picture on two monitors) each get their own brightness slider.
 
 GAME PROFILES
-- Give a game its own resolution, refresh rate, HDR and brightness. They switch on when the game starts and go back when it
+- Give a game its own resolution, refresh rate, HDR and brightness (and picture mode and sharpness, where the monitor
+  reports them). They switch on when the game starts and go back when it
   closes - and on the next start if Hallow Display was closed in between. A profile's modes are never saved in Windows'
   settings, so restarting the PC also puts your normal mode back.
 - Changing a resolution, refresh rate or HDR by hand is tried for 15 seconds first, like Windows' own dialog: do nothing and

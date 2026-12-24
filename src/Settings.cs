@@ -34,8 +34,10 @@ namespace HallowDisplay
         [DataMember] public bool? Hdr;              // null = keep
         [DataMember] public int Brightness = -1;    // -1 = keep
         [DataMember] public int Kelvin;             // 1.2: colour temperature while the game runs, 0 = keep
-        [OnDeserializing] void D(StreamingContext c) { Brightness = -1; }
-        public bool ChangesSomething { get { return Width > 0 || Hz > 0 || Hdr.HasValue || Brightness >= 0 || Kelvin > 0; } }
+        [DataMember] public int PictureMode = -1;   // 1.8: the monitor's picture mode (a VCP 0xDC value it lists), -1 = keep
+        [DataMember] public int Sharpness = -1;     // 1.8: 0-100 % of the monitor's own range, -1 = keep
+        [OnDeserializing] void D(StreamingContext c) { Brightness = PictureMode = Sharpness = -1; }
+        public bool ChangesSomething { get { return Width > 0 || Hz > 0 || Hdr.HasValue || Brightness >= 0 || Kelvin > 0 || PictureMode >= 0 || Sharpness >= 0; } }
     }
 
     [DataContract]
@@ -131,7 +133,7 @@ namespace HallowDisplay
             TintFadeSec = TintFade.Clamp(TintFadeSec);
             if (NightMath.Minutes(NightFrom) < 0) NightFrom = "21:00";
             if (NightMath.Minutes(NightTo) < 0) NightTo = "07:00";
-            foreach (var k in Profiles.Keys.ToList()) { var p = Profiles[k]; if (p == null) { Profiles.Remove(k); continue; } p.Key = k; if (p.Monitors == null) p.Monitors = new List<MonitorSetting>(); if (string.IsNullOrEmpty(p.Name)) p.Name = GameWatcher.PrettyName(k); foreach (var ms in p.Monitors) if (ms != null && ms.Kelvin != 0) ms.Kelvin = HallowDisplay.ColourTemp.Clamp(ms.Kelvin); }
+            foreach (var k in Profiles.Keys.ToList()) { var p = Profiles[k]; if (p == null) { Profiles.Remove(k); continue; } p.Key = k; if (p.Monitors == null) p.Monitors = new List<MonitorSetting>(); if (string.IsNullOrEmpty(p.Name)) p.Name = GameWatcher.PrettyName(k); foreach (var ms in p.Monitors) if (ms != null) { if (ms.Kelvin != 0) ms.Kelvin = HallowDisplay.ColourTemp.Clamp(ms.Kelvin); PictureStep.Fix(ms); } }
             Look = HallowDisplay.Look.Normalize(Look);
         }
         public string Key(string action) { string v; if (Keys != null && Keys.TryGetValue(action, out v) && v != null) return v; return null; }
