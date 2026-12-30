@@ -19,12 +19,13 @@ namespace HallowDisplay
         public string Page = "monitors";
         static readonly string[] Pages = { "monitors", "brightness", "games", "layouts", "night", "hdr", "settings" };
         static readonly string[] PageNames = { "Monitors", "Brightness", "Game profiles", "Layouts", "Night & colour", "HDR", "Settings" };
+        static readonly string[] PageIcons = { "display", "sun", "gamepad", "window-restore", "moon", "circle-half-stroke", "gear" };   // 1.9: the bar on the left
         public static string[] PageIds { get { return Pages.ToArray(); } }
         readonly Dictionary<string, Slider> bright = new Dictionary<string, Slider>();
         readonly Dictionary<string, TextBlock> brightVal = new Dictionary<string, TextBlock>();
         readonly Dictionary<string, TextBox> keyBoxes = new Dictionary<string, TextBox>();
         readonly Dictionary<string, TextBlock> keyNotes = new Dictionary<string, TextBlock>();
-        ContentControl body; StackPanel tabs; ToggleButton gear; TextBlock updateLine, brandName; DockPanel statusBar; ScrollViewer scroller;
+        ContentControl body; StackPanel tabs; RailButton gear; TextBlock updateLine; DockPanel statusBar; ScrollViewer scroller;
         readonly Dictionary<string, FrameworkElement> monCards = new Dictionary<string, FrameworkElement>();
         bool closingForReal, updating;
 
@@ -40,51 +41,35 @@ namespace HallowDisplay
         public void CloseForReal() { closingForReal = true; Close(); }
         public void Go(string page) { if (Pages.Contains(page)) Page = page; Refresh(); }
 
-        // 1.3: the Hallow Hub shell - text tabs with the accent underline along the top, a More menu and Settings on the right,
-        // the page under them and a slim status line at the bottom
+        // 1.9 (Graphite): the pages are icons in a slim bar on the left (Rail.cs) with More and Settings at its bottom, the page beside
+        // it and a slim status line under the page
         FrameworkElement Build()
         {
             var root = new DockPanel { LastChildFill = true };
-            var bar = new Grid { Height = 52 };
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); bar.ColumnDefinitions.Add(new ColumnDefinition()); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Hallow Display " + Program.Version };
-            var logo = Program.AppIcon(); if (logo != null) brand.Children.Add(new Image { Source = logo, Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
-            brandName = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 15.5 };
-            brandName.Inlines.Add(new System.Windows.Documents.Run("HALLOW") { FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
-            brandName.Inlines.Add(new System.Windows.Documents.Run(" DISPLAY") { FontWeight = FontWeights.Normal });
-            brand.Children.Add(brandName);
-            Put(bar, brand, 0);
-            tabs = new StackPanel { Orientation = Orientation.Horizontal };
+            var rail = new Rail(Program.AppIcon(), "Hallow Display " + Program.Version); DockPanel.SetDock(rail, Dock.Left); root.Children.Add(rail);
+            tabs = rail.Pages;
             for (int i = 0; i < Pages.Length; i++)
             {
                 var id = Pages[i]; if (id == "settings") continue;
-                var b = new SwitchToggle { Content = PageNames[i].ToUpperInvariant(), Style = Ui.St("Tab"), Tag = id };
+                var b = new RailButton(PageNames[i].ToUpperInvariant(), PageIcons[i], PageNames[i]) { Tag = id };
                 System.Windows.Automation.AutomationProperties.SetName(b, PageNames[i]);
                 b.Click += (s, e) => { Page = id; Refresh(); };
                 tabs.Children.Add(b);
             }
-            Put(bar, tabs, 1);
-            var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
-            var more = new Button { Content = "\u22EF", Style = Ui.St("Ghost"), FontSize = 15, Padding = new Thickness(10, 2, 10, 4), ToolTip = "More", Margin = new Thickness(0, 0, 2, 0) };
-            System.Windows.Automation.AutomationProperties.SetName(more, "More");
-            more.Click += (s, e) => { var m = MoreMenu(); m.PlacementTarget = more; m.Placement = PlacementMode.Bottom; m.IsOpen = true; };
-            right.Children.Add(more);
-            gear = new SwitchToggle { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings" };
+            var more = new RailButton("More", "ellipsis", "More");
+            more.Click += (s, e) => { more.IsChecked = false; var m = MoreMenu(); m.PlacementTarget = more; m.Placement = PlacementMode.Right; m.IsOpen = true; };
+            rail.End.Children.Add(more);
+            gear = new RailButton("Settings", PageIcons[Pages.Length - 1], "Settings");
             gear.Click += (s, e) => { Page = Page == "settings" ? "monitors" : "settings"; Refresh(); };
-            right.Children.Add(gear);
-            Put(bar, right, 2);
-            var top = new Border { Background = Ui.Res("Bg"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
-            DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+            rail.End.Children.Add(gear);
 
-            statusBar = new DockPanel { Margin = new Thickness(20, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
-            var foot = new Border { Background = Ui.Res("Panel"), Height = 30, Child = statusBar };
+            statusBar = new DockPanel { Margin = new Thickness(24, 0, 24, 0), VerticalAlignment = VerticalAlignment.Center };
+            var foot = new Border { Height = 34, Child = statusBar };
             DockPanel.SetDock(foot, Dock.Bottom); root.Children.Add(foot);
 
             body = new ContentControl();
             scroller = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             root.Children.Add(scroller);
-            // narrow windows: the name folds away first (the icon stays), so the tabs never clip
-            root.SizeChanged += (s, e) => brandName.Visibility = e.NewSize.Width < 880 ? Visibility.Collapsed : Visibility.Visible;
             return root;
         }
         // rare actions: every one is also on its page
@@ -178,7 +163,7 @@ namespace HallowDisplay
         // 1.3: small status tags - neutral, or a soft accent tint (never a solid accent block)
         static Border Chip(string text, bool accent)
         {
-            return new Border { Background = accent ? Pal.Tint(48, Accent.Hex) : Pal.B("#2E2639"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            return new Border { Background = accent ? Pal.Tint(48, Accent.Hex) : Pal.B("#1F2329"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock { Text = text, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = accent ? Accent.Brush : Ui.Res("Muted") } };
         }
         static Grid Row2(double labelWidth)
@@ -191,7 +176,7 @@ namespace HallowDisplay
         static Border Note(string text, string icon, bool warn)
         {
             // 1.3: no outline - a soft surface a shade off the card
-            var b = new Border { Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 12, 0, 0) };
+            var b = new Border { Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 12, 0, 0) };
             var d = new DockPanel();
             var ic = Icons.Make(icon, 13, warn ? Pal.B("#FFB060") : Accent.Brush); ic.Margin = new Thickness(0, 1, 10, 0); ic.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
             d.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = warn ? Pal.B("#FFB060") : Ui.Res("Muted") });
@@ -231,10 +216,10 @@ namespace HallowDisplay
                     info.Children.Add(new TextBlock { Text = m.Short, FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = Math.Max(0, mw - 16) });
                     var sub = m.Mode.Size + (m.Clones.Count > 0 ? "  ·  +" + m.Clones.Count + " duplicate" : "") + (m.Primary ? "  ·  main" : "");
                     if (mh > 64) info.Children.Add(new TextBlock { Text = sub, FontSize = 10.5, Foreground = Ui.Res("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = Math.Max(0, mw - 16) });
-                    var tile = new Border { Width = mw, Height = mh, CornerRadius = new CornerRadius(6), Background = Pal.B("#2E2639"), Cursor = Cursors.Hand, Child = info,
+                    var tile = new Border { Width = mw, Height = mh, CornerRadius = new CornerRadius(9), Background = Pal.B("#1F2329"), Cursor = Cursors.Hand, Child = info,
                         BorderThickness = new Thickness(0, 0, 0, m.Primary ? 3 : 0), BorderBrush = Ui.Res("Muted"), ToolTip = m.Short + " - " + m.Mode + " (" + m.Connection + "). Click for its settings." };
-                    tile.MouseEnter += (s, e) => tile.Background = Pal.B("#3A3248");
-                    tile.MouseLeave += (s, e) => tile.Background = Pal.B("#2E2639");
+                    tile.MouseEnter += (s, e) => tile.Background = Pal.B("#292E35");
+                    tile.MouseLeave += (s, e) => tile.Background = Pal.B("#1F2329");
                     tile.MouseLeftButtonUp += (s, e) => { FrameworkElement card; if (monCards.TryGetValue(mm.Id, out card)) card.BringIntoView(); };
                     Canvas.SetLeft(tile, x); Canvas.SetTop(tile, y); cv.Children.Add(tile);
                 }
@@ -295,7 +280,7 @@ namespace HallowDisplay
                 var csp = new StackPanel();
                 csp.Children.Add(MonitorHead(cl, "DUPLICATE", "Give this screen your own name", true));
                 Controls(csp, cl);
-                sp.Children.Add(new Border { Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 16, 0, 0), Child = csp });
+                sp.Children.Add(new Border { Background = Ui.Res("Bg"), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 16, 0, 0), Child = csp });
             }
             return Ui.Card(sp);
         }
@@ -306,7 +291,7 @@ namespace HallowDisplay
             var ren = Ui.Ghost("Rename...", renameTip, () => { var n = Prompt.Ask(this, "Rename monitor", "A name for " + (m.Name ?? "this monitor") + " (empty = its own name):", m.Short); if (n != null) c.Rename(m, n); });
             ren.VerticalAlignment = VerticalAlignment.Top; DockPanel.SetDock(ren, Dock.Right); head.Children.Add(ren);
             var tileSize = clone ? 30 : 36;
-            var tile = new Border { Width = tileSize, Height = tileSize, CornerRadius = new CornerRadius(8), Background = Pal.B(clone ? "#2A2333" : "#2E2639"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top,
+            var tile = new Border { Width = tileSize, Height = tileSize, CornerRadius = new CornerRadius(12), Background = Pal.B(clone ? "#1E2227" : "#1F2329"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top,
                 Child = Icons.Make(clone ? "layer-group" : m.Connection == "HDMI" && !m.CanBrightness ? "tv" : "display", clone ? 13 : 15, Ui.Res("Text")) };
             DockPanel.SetDock(tile, Dock.Left); head.Children.Add(tile);
             var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -542,10 +527,10 @@ namespace HallowDisplay
                 var at = day.AddMinutes(i * 10); var lv = SunSchedule.LevelAt(at, t, c.S.DayLevel, c.S.NightLevel, c.S.SunTransition);
                 pts.Add(new Point(i * W / (24 * 6), H - lv * (H - 4) / 100.0 - 2));
             }
-            cv.Children.Add(new System.Windows.Shapes.Rectangle { Width = W, Height = H, Fill = Ui.Res("Bg"), RadiusX = 6, RadiusY = 6 });
+            cv.Children.Add(new System.Windows.Shapes.Rectangle { Width = W, Height = H, Fill = Ui.Res("Bg"), RadiusX = 12, RadiusY = 12 });
             var fill = new PointCollection(pts) { new Point(W, H), new Point(0, H) };
-            cv.Children.Add(new System.Windows.Shapes.Polygon { Points = fill, Fill = Pal.Tint(50, Accent.Hex) });
-            cv.Children.Add(new System.Windows.Shapes.Polyline { Points = pts, Stroke = Accent.Brush, StrokeThickness = 2 });
+            cv.Children.Add(new System.Windows.Shapes.Polygon { Points = fill, Fill = Pal.Tint(50, Accent.Hex), Clip = new RectangleGeometry(new Rect(0, 0, W, H), 12, 12) });
+            cv.Children.Add(new System.Windows.Shapes.Polyline { Points = pts, Stroke = Accent.Brush, StrokeThickness = 2, Clip = new RectangleGeometry(new Rect(0, 0, W, H), 12, 12) });
             var nowX = (c.Now() - day).TotalMinutes * W / (24 * 60);
             cv.Children.Add(new System.Windows.Shapes.Line { X1 = nowX, X2 = nowX, Y1 = 0, Y2 = H, Stroke = Ui.Res("Text"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 2 } });
             foreach (var hh in new[] { 0, 6, 12, 18, 24 })
@@ -632,7 +617,7 @@ namespace HallowDisplay
             btns.Children.Add(Ui.IconBtn("Delete", "Delete " + p.Name + "'s profile", () => { if (Ask.Confirm(this, "Delete " + p.Name + "'s profile?", "Delete the display profile for " + p.Name + "? Its display settings for this game can't be brought back. If the game is running now, its display changes are put back first.", "Delete profile", "Keep it", AskTone.Danger)) { c.DeleteProfile(p.Key); Refresh(); } }));
             top.Children.Add(btns);
             // 1.3: an icon tile, the name with its tag and the .exe under it (as on the monitor cards); the settings line up under the name
-            var tile = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Background = Pal.B("#2E2639"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top, Child = Icons.Make("gamepad", 15, Ui.Res("Text")) };
+            var tile = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(12), Background = Pal.B("#1F2329"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top, Child = Icons.Make("gamepad", 15, Ui.Res("Text")) };
             DockPanel.SetDock(tile, Dock.Left); top.Children.Add(tile);
             var title = new StackPanel { Orientation = Orientation.Horizontal };
             title.Children.Add(new TextBlock { Text = p.Name, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });

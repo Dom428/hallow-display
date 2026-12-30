@@ -51,10 +51,7 @@ namespace HallowDisplay
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
             var open = Ui.IconBtn("Open", "Open Hallow Display (modes, game profiles, layouts, night mode)", () => { CloseQuietly(); c.OpenMain(null); });
             DockPanel.SetDock(open, Dock.Right); head.Children.Add(open);
-            var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            title.Children.Add(new TextBlock { Text = "HALLOW", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent.Brush });
-            title.Children.Add(new TextBlock { Text = " DISPLAY", FontSize = 15 });
-            head.Children.Add(title);
+            head.Children.Add(new TextBlock { Text = "Hallow Display", FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             sp.Children.Add(head);
             if (c.Engine.ActiveGame != null)
                 sp.Children.Add(Chip("gamepad", c.Engine.ActiveName + " profile is on - everything goes back when it closes"));
@@ -106,14 +103,14 @@ namespace HallowDisplay
             sp.Children.Add(foot);
             note = Ui.Small(""); note.Visibility = Visibility.Collapsed; sp.Children.Add(note);
             Refresh();
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 16, 18, 12), Child = sp };
+            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 16, 18, 12), Child = sp };
         }
         TextBlock note;
         void Note(string t) { note.Text = t ?? ""; note.Visibility = string.IsNullOrEmpty(t) ? Visibility.Collapsed : Visibility.Visible; }
 
         FrameworkElement Chip(string icon, string text)
         {
-            var b = new Border { Background = Pal.Tint(40, Accent.Hex), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 10) };
+            var b = new Border { Background = Pal.Tint(40, Accent.Hex), CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 10) };
             var w = Icons.WithText(icon, text, 12, Accent.Brush); var tb = (TextBlock)((StackPanel)w).Children[1]; tb.TextWrapping = TextWrapping.Wrap; tb.FontSize = 11.5; tb.MaxWidth = W - 80;
             b.Child = w; return b;
         }

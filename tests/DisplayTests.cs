@@ -46,6 +46,7 @@ namespace HallowDisplay.Tests
                 More16.All(Ok);   // tests\Tests16.cs (1.6: input switching from the flyout / hotkeys, evening colour per monitor)
                 More17.All(Ok);   // tests\Tests17.cs (1.7: rules for programs not running, per-monitor DPI, sharpness / picture mode)
                 More18.All(Ok);   // tests\Tests18.cs (1.8: picture mode and sharpness in game profiles)
+                More19.All(Ok);   // tests\Tests19.cs (1.9: the icon bar)
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
             Cleanup();

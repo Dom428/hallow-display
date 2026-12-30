@@ -29,7 +29,7 @@ namespace HallowDisplay.Tests
             ParseProgram(); RuleWaits(); RulesPipe(); RulesPage();
             Manifest(); Awareness(); PlaceMaths(); Desk(); ScaledSnap(); PlacedWindows();
             VcpParse(); VcpFill(); VcpRefusals(); VcpController(); VcpPipeStatus(); VcpPage(); Source();
-            Ok(HallowDisplay.Program.Version == "1.8" && typeof(HallowDisplay.Program).Assembly.GetName().Version.ToString() == "1.8.0.0", "version 1.8 (1.8.0.0)");
+            Ok(HallowDisplay.Program.Version == "1.9" && typeof(HallowDisplay.Program).Assembly.GetName().Version.ToString() == "1.9.0.0", "version 1.9 (1.9.0.0)");
             Del();
         }
         static void Del()

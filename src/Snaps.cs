@@ -113,7 +113,7 @@ namespace HallowDisplay
             var cv = new System.Windows.Controls.Canvas { Width = (desk.Max(d => d.Bounds.Right) - minX) * k, Height = (desk.Max(d => d.Bounds.Bottom) - minY) * k };
             foreach (var d in desk)
             {
-                var b = new System.Windows.Controls.Border { Width = d.Bounds.W * k, Height = d.Bounds.H * k, Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(6), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1) };
+                var b = new System.Windows.Controls.Border { Width = d.Bounds.W * k, Height = d.Bounds.H * k, Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(9), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1) };
                 var t = new System.Windows.Controls.TextBlock { Text = d.Name, FontSize = 11, Foreground = Ui.Res("Muted"), Margin = new Thickness(8, 6, 8, 0), TextWrapping = TextWrapping.Wrap };
                 b.Child = t;
                 System.Windows.Controls.Canvas.SetLeft(b, (d.Bounds.X - minX) * k); System.Windows.Controls.Canvas.SetTop(b, (d.Bounds.Y - minY) * k); cv.Children.Add(b);

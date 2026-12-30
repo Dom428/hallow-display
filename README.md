@@ -5,6 +5,14 @@ your settings back, window layouts that come back with your monitor setup, night
 Part of the Hallow family (tray or Hallow Hub's one icon, the family pipe, `status.json`, `theme.json` light / dark + accent,
 crash reports on this PC, updates from GitHub that ask first).
 
+## What's new in 1.9
+
+- **A new look: neutral black or clean white, with rounder corners.** The pages are icons in a slim bar on the left (hover for the
+  name): Monitors, Brightness, Game profiles, Layouts, Night & colour and HDR at the top, **More** (...) and **Settings** at the
+  bottom. The blue stays for the main action, the sliders and what's on. The tray flyout, the dialogs, the profile editor and the
+  brightness indicator match.
+- Same everything else: every button, hotkey, setting, pipe command, menu id and status.json field is unchanged.
+
 ## What's new in 1.8
 
 - **Picture mode and sharpness in game profiles** (Game profiles > Edit...): a profile can also set the monitor's own

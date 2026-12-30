@@ -1,11 +1,15 @@
-HALLOW DISPLAY 1.8 - monitors done right on Windows 11
+HALLOW DISPLAY 1.9 - monitors done right on Windows 11
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
-WHAT'S NEW IN 1.8
+WHAT'S NEW IN 1.9
+- A new look: neutral black or clean white, rounder corners, and the pages as icons in a slim bar on the left (hover for the
+  name). More (...) and Settings are at the bottom of the bar. Everything else is where it was.
+
+NEW IN 1.8
 - Game profiles can also set the monitor's own picture mode and sharpness while a game runs (Game profiles > Edit...). Both are
   left as they are until you pick something, and only show on monitors that report them, with the picture modes they list.
   When the game closes, the old values go back like the rest of the profile - also on the next start after a crash.
